@@ -1,0 +1,172 @@
+/* Reddit AI Assistant - Content Script Styles */
+
+/* Floating action button (optional future feature) */
+.reddit-ai-fab {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border: none;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10000;
+  transition: all 0.3s ease;
+}
+
+.reddit-ai-fab:hover {
+  transform: scale(1.1);
+  box-shadow: 0 6px 20px rgba(102, 126, 234, 0.5);
+}
+
+.reddit-ai-fab svg {
+  width: 28px;
+  height: 28px;
+  fill: white;
+}
+
+/* Inline summary panel (optional future feature) */
+.reddit-ai-panel {
+  position: fixed;
+  top: 80px;
+  right: 24px;
+  width: 350px;
+  max-height: 500px;
+  background: white;
+  border-radius: 16px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+  z-index: 10001;
+  overflow: hidden;
+  display: none;
+}
+
+.reddit-ai-panel.active {
+  display: block;
+  animation: slideIn 0.3s ease;
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.reddit-ai-panel-header {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  padding: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.reddit-ai-panel-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.reddit-ai-panel-close {
+  background: none;
+  border: none;
+  color: white;
+  cursor: pointer;
+  font-size: 20px;
+  line-height: 1;
+  padding: 4px;
+}
+
+.reddit-ai-panel-content {
+  padding: 16px;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+/* Highlight comments feature */
+.reddit-ai-highlight {
+  background: linear-gradient(90deg, rgba(102, 126, 234, 0.1), transparent) !important;
+  border-left: 3px solid #667eea !important;
+}
+
+.reddit-ai-sentiment-positive {
+  border-left: 3px solid #10b981 !important;
+}
+
+.reddit-ai-sentiment-negative {
+  border-left: 3px solid #ef4444 !important;
+}
+
+.reddit-ai-sentiment-neutral {
+  border-left: 3px solid #f59e0b !important;
+}
+
+/* Tooltip for sentiment */
+.reddit-ai-tooltip {
+  position: absolute;
+  background: #333;
+  color: white;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  z-index: 10002;
+  white-space: nowrap;
+}
+
+.reddit-ai-tooltip::after {
+  content: '';
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-width: 6px 6px 0;
+  border-style: solid;
+  border-color: #333 transparent transparent;
+}
+
+/* Loading indicator on page */
+.reddit-ai-loading {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: white;
+  padding: 24px 48px;
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  z-index: 10003;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.reddit-ai-loading-spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid #eee;
+  border-top-color: #667eea;
+  border-radius: 50%;
+  animation: reddit-ai-spin 1s linear infinite;
+}
+
+@keyframes reddit-ai-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.reddit-ai-loading-text {
+  color: #667eea;
+  font-size: 14px;
+  font-weight: 500;
+}

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reddit AI Assistant</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🤖 Reddit AI</h1>
+      <p class="subtitle">智能帖子分析助手</p>
+    </header>
+
+    <!-- API Key 设置 -->
+    <div class="settings-section" id="settings-section">
+      <div class="setting-item">
+        <label for="api-key">OpenAI API Key:</label>
+        <input type="password" id="api-key" placeholder="sk-...">
+        <button id="save-key" class="btn btn-small">保存</button>
+      </div>
+      <div id="key-status" class="status-text"></div>
+    </div>
+
+    <!-- 功能按钮区域 -->
+    <div class="features-grid">
+      <button class="feature-btn" id="btn-summarize" data-feature="summarize">
+        <span class="icon">📝</span>
+        <span class="label">帖子总结</span>
+      </button>
+
+      <button class="feature-btn" id="btn-sentiment" data-feature="sentiment">
+        <span class="icon">😊</span>
+        <span class="label">情感分析</span>
+      </button>
+
+      <button class="feature-btn" id="btn-hot-opinions" data-feature="hotOpinions">
+        <span class="icon">🔥</span>
+        <span class="label">热门观点</span>
+      </button>
+
+      <button class="feature-btn" id="btn-discussion" data-feature="discussion">
+        <span class="icon">💬</span>
+        <span class="label">讨论要点</span>
+      </button>
+
+      <button class="feature-btn" id="btn-keywords" data-feature="keywords">
+        <span class="icon">🏷️</span>
+        <span class="label">关键词</span>
+      </button>
+
+      <button class="feature-btn" id="btn-stats" data-feature="stats">
+        <span class="icon">📊</span>
+        <span class="label">评论统计</span>
+      </button>
+
+      <button class="feature-btn" id="btn-translate" data-feature="translate">
+        <span class="icon">🌐</span>
+        <span class="label">翻译评论</span>
+      </button>
+
+      <button class="feature-btn" id="btn-controversy" data-feature="controversy">
+        <span class="icon">⚡</span>
+        <span class="label">争议检测</span>
+      </button>
+    </div>
+
+    <!-- 结果显示区域 -->
+    <div class="result-section" id="result-section">
+      <div class="result-header">
+        <h3 id="result-title">分析结果</h3>
+        <button class="btn btn-small" id="copy-result">复制</button>
+      </div>
+      <div class="result-content" id="result-content">
+        <p class="placeholder-text">点击上方按钮开始分析...</p>
+      </div>
+    </div>
+
+    <!-- 加载状态 -->
+    <div class="loading-overlay" id="loading-overlay">
+      <div class="spinner"></div>
+      <p>AI 正在分析中...</p>
+    </div>
+
+    <footer>
+      <p>Reddit AI Assistant v1.0</p>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
