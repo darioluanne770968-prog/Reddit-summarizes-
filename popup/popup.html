@@ -3,88 +3,360 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Reddit AI Assistant</title>
+  <title>Reddit AI Assistant Pro</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <div class="container">
     <header>
-      <h1>🤖 Reddit AI</h1>
-      <p class="subtitle">智能帖子分析助手</p>
+      <h1>Reddit AI Pro</h1>
+      <div class="header-actions">
+        <button id="settings-btn" class="icon-btn" title="设置">⚙️</button>
+        <button id="history-btn" class="icon-btn" title="历史">📜</button>
+      </div>
     </header>
 
-    <!-- API Key 设置 -->
-    <div class="settings-section" id="settings-section">
+    <!-- Settings Panel -->
+    <div class="settings-panel" id="settings-panel">
       <div class="setting-item">
-        <label for="api-key">OpenAI API Key:</label>
-        <input type="password" id="api-key" placeholder="sk-...">
-        <button id="save-key" class="btn btn-small">保存</button>
+        <label>OpenAI API Key:</label>
+        <div class="input-group">
+          <input type="password" id="api-key" placeholder="sk-...">
+          <button id="save-key" class="btn btn-small">保存</button>
+        </div>
+      </div>
+      <div class="setting-item">
+        <label>摘要风格:</label>
+        <select id="summary-style">
+          <option value="concise">简洁</option>
+          <option value="detailed">详细</option>
+          <option value="bullet">要点式</option>
+          <option value="casual">轻松</option>
+        </select>
+      </div>
+      <div class="setting-item">
+        <label>语言:</label>
+        <select id="output-language">
+          <option value="zh-CN">中文</option>
+          <option value="en">English</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+        </select>
       </div>
       <div id="key-status" class="status-text"></div>
     </div>
 
-    <!-- 功能按钮区域 -->
-    <div class="features-grid">
-      <button class="feature-btn" id="btn-summarize" data-feature="summarize">
-        <span class="icon">📝</span>
-        <span class="label">帖子总结</span>
-      </button>
-
-      <button class="feature-btn" id="btn-sentiment" data-feature="sentiment">
-        <span class="icon">😊</span>
-        <span class="label">情感分析</span>
-      </button>
-
-      <button class="feature-btn" id="btn-hot-opinions" data-feature="hotOpinions">
-        <span class="icon">🔥</span>
-        <span class="label">热门观点</span>
-      </button>
-
-      <button class="feature-btn" id="btn-discussion" data-feature="discussion">
-        <span class="icon">💬</span>
-        <span class="label">讨论要点</span>
-      </button>
-
-      <button class="feature-btn" id="btn-keywords" data-feature="keywords">
-        <span class="icon">🏷️</span>
-        <span class="label">关键词</span>
-      </button>
-
-      <button class="feature-btn" id="btn-stats" data-feature="stats">
-        <span class="icon">📊</span>
-        <span class="label">评论统计</span>
-      </button>
-
-      <button class="feature-btn" id="btn-translate" data-feature="translate">
-        <span class="icon">🌐</span>
-        <span class="label">翻译评论</span>
-      </button>
-
-      <button class="feature-btn" id="btn-controversy" data-feature="controversy">
-        <span class="icon">⚡</span>
-        <span class="label">争议检测</span>
-      </button>
+    <!-- Category Tabs -->
+    <div class="category-tabs">
+      <button class="tab-btn active" data-category="analysis">📊 分析</button>
+      <button class="tab-btn" data-category="assist">✍️ 辅助</button>
+      <button class="tab-btn" data-category="enhance">📚 增强</button>
+      <button class="tab-btn" data-category="insight">👥 洞察</button>
+      <button class="tab-btn" data-category="personal">🎨 个性</button>
+      <button class="tab-btn" data-category="interact">💬 交互</button>
     </div>
 
-    <!-- 结果显示区域 -->
+    <!-- Feature Panels -->
+    <div class="feature-panels">
+      <!-- 1. Content Analysis -->
+      <div class="feature-panel active" data-category="analysis">
+        <div class="features-grid">
+          <button class="feature-btn" data-feature="smartTldr">
+            <span class="icon">🎯</span>
+            <span class="label">智能摘要</span>
+          </button>
+          <button class="feature-btn" data-feature="factCheck">
+            <span class="icon">🔍</span>
+            <span class="label">事实核查</span>
+          </button>
+          <button class="feature-btn" data-feature="trendPredict">
+            <span class="icon">📈</span>
+            <span class="label">趋势预测</span>
+          </button>
+          <button class="feature-btn" data-feature="sarcasmDetect">
+            <span class="icon">🎭</span>
+            <span class="label">讽刺检测</span>
+          </button>
+          <button class="feature-btn" data-feature="botDetect">
+            <span class="icon">🤖</span>
+            <span class="label">Bot检测</span>
+          </button>
+          <button class="feature-btn" data-feature="argumentMap">
+            <span class="icon">🗺️</span>
+            <span class="label">论点图谱</span>
+          </button>
+          <button class="feature-btn" data-feature="sentiment">
+            <span class="icon">😊</span>
+            <span class="label">情感分析</span>
+          </button>
+          <button class="feature-btn" data-feature="controversy">
+            <span class="icon">⚡</span>
+            <span class="label">争议检测</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 2. User Assistance -->
+      <div class="feature-panel" data-category="assist">
+        <div class="features-grid">
+          <button class="feature-btn" data-feature="replyGen">
+            <span class="icon">✍️</span>
+            <span class="label">智能回复</span>
+          </button>
+          <button class="feature-btn" data-feature="postHelper">
+            <span class="icon">📝</span>
+            <span class="label">写作助手</span>
+          </button>
+          <button class="feature-btn" data-feature="bestTime">
+            <span class="icon">⏰</span>
+            <span class="label">最佳时间</span>
+          </button>
+          <button class="feature-btn" data-feature="karmaPredict">
+            <span class="icon">🏆</span>
+            <span class="label">Karma预测</span>
+          </button>
+          <button class="feature-btn" data-feature="relatedPosts">
+            <span class="icon">💡</span>
+            <span class="label">相关推荐</span>
+          </button>
+          <button class="feature-btn" data-feature="summarize">
+            <span class="icon">📋</span>
+            <span class="label">帖子总结</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 3. Data Enhancement -->
+      <div class="feature-panel" data-category="enhance">
+        <div class="features-grid">
+          <button class="feature-btn" data-feature="background">
+            <span class="icon">📚</span>
+            <span class="label">背景补充</span>
+          </button>
+          <button class="feature-btn" data-feature="linkPreview">
+            <span class="icon">🔗</span>
+            <span class="label">链接预览</span>
+          </button>
+          <button class="feature-btn" data-feature="newsVerify">
+            <span class="icon">📰</span>
+            <span class="label">新闻验证</span>
+          </button>
+          <button class="feature-btn" data-feature="termExplain">
+            <span class="icon">🧠</span>
+            <span class="label">术语解释</span>
+          </button>
+          <button class="feature-btn" data-feature="contextTrack">
+            <span class="icon">📖</span>
+            <span class="label">上下文追踪</span>
+          </button>
+          <button class="feature-btn" data-feature="keywords">
+            <span class="icon">🏷️</span>
+            <span class="label">关键词</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 4. Community Insights -->
+      <div class="feature-panel" data-category="insight">
+        <div class="features-grid">
+          <button class="feature-btn" data-feature="userProfile">
+            <span class="icon">👤</span>
+            <span class="label">用户画像</span>
+          </button>
+          <button class="feature-btn" data-feature="crossCompare">
+            <span class="icon">🌐</span>
+            <span class="label">跨社区对比</span>
+          </button>
+          <button class="feature-btn" data-feature="moodTrack">
+            <span class="icon">📊</span>
+            <span class="label">情绪追踪</span>
+          </button>
+          <button class="feature-btn" data-feature="hotRadar">
+            <span class="icon">🔥</span>
+            <span class="label">热点雷达</span>
+          </button>
+          <button class="feature-btn" data-feature="kolIdentify">
+            <span class="icon">🎪</span>
+            <span class="label">意见领袖</span>
+          </button>
+          <button class="feature-btn" data-feature="stats">
+            <span class="icon">📈</span>
+            <span class="label">评论统计</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 5. Personalization -->
+      <div class="feature-panel" data-category="personal">
+        <div class="features-grid">
+          <button class="feature-btn" data-feature="customStyle">
+            <span class="icon">🎨</span>
+            <span class="label">摘要风格</span>
+          </button>
+          <button class="feature-btn" data-feature="smartBookmark">
+            <span class="icon">📌</span>
+            <span class="label">智能书签</span>
+          </button>
+          <button class="feature-btn" data-feature="smartAlert">
+            <span class="icon">🔔</span>
+            <span class="label">智能提醒</span>
+          </button>
+          <button class="feature-btn" data-feature="readHistory">
+            <span class="icon">📋</span>
+            <span class="label">历史分析</span>
+          </button>
+          <button class="feature-btn" data-feature="contentFilter">
+            <span class="icon">🚫</span>
+            <span class="label">内容过滤</span>
+          </button>
+          <button class="feature-btn" data-feature="hotOpinions">
+            <span class="icon">💎</span>
+            <span class="label">热门观点</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 6. Advanced Interaction -->
+      <div class="feature-panel" data-category="interact">
+        <div class="features-grid">
+          <button class="feature-btn" data-feature="aiChat">
+            <span class="icon">💬</span>
+            <span class="label">AI问答</span>
+          </button>
+          <button class="feature-btn" data-feature="voiceRead">
+            <span class="icon">🗣️</span>
+            <span class="label">语音播报</span>
+          </button>
+          <button class="feature-btn" data-feature="shareCard">
+            <span class="icon">📱</span>
+            <span class="label">分享卡片</span>
+          </button>
+          <button class="feature-btn" data-feature="multiLang">
+            <span class="icon">🌍</span>
+            <span class="label">多语翻译</span>
+          </button>
+          <button class="feature-btn" data-feature="dataExport">
+            <span class="icon">📤</span>
+            <span class="label">数据导出</span>
+          </button>
+          <button class="feature-btn" data-feature="discussion">
+            <span class="icon">💭</span>
+            <span class="label">讨论要点</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- AI Chat Panel -->
+    <div class="chat-panel" id="chat-panel">
+      <div class="chat-header">
+        <span>💬 AI 问答</span>
+        <button class="close-btn" id="close-chat">✕</button>
+      </div>
+      <div class="chat-messages" id="chat-messages">
+        <div class="chat-message assistant">
+          <p>你好！我已经阅读了这个帖子。有什么想问的吗？</p>
+        </div>
+      </div>
+      <div class="chat-input-area">
+        <input type="text" id="chat-input" placeholder="输入问题...">
+        <button id="chat-send" class="btn">发送</button>
+      </div>
+    </div>
+
+    <!-- Reply Generator Panel -->
+    <div class="reply-panel" id="reply-panel">
+      <div class="reply-header">
+        <span>✍️ 智能回复生成</span>
+        <button class="close-btn" id="close-reply">✕</button>
+      </div>
+      <div class="reply-options">
+        <label>回复语气:</label>
+        <select id="reply-tone">
+          <option value="friendly">友好</option>
+          <option value="professional">专业</option>
+          <option value="humorous">幽默</option>
+          <option value="supportive">支持</option>
+          <option value="critical">批判</option>
+        </select>
+        <label>回复长度:</label>
+        <select id="reply-length">
+          <option value="short">简短</option>
+          <option value="medium">适中</option>
+          <option value="long">详细</option>
+        </select>
+      </div>
+      <button id="generate-reply" class="btn btn-primary">生成回复</button>
+      <div class="reply-result" id="reply-result"></div>
+    </div>
+
+    <!-- Share Card Preview -->
+    <div class="share-panel" id="share-panel">
+      <div class="share-header">
+        <span>📱 分享卡片</span>
+        <button class="close-btn" id="close-share">✕</button>
+      </div>
+      <div class="share-preview" id="share-preview">
+        <div class="share-card" id="share-card">
+          <div class="card-header">
+            <span class="card-subreddit">r/subreddit</span>
+            <span class="card-score">⬆️ 0</span>
+          </div>
+          <h3 class="card-title">帖子标题</h3>
+          <p class="card-summary">AI 生成的摘要内容...</p>
+          <div class="card-footer">
+            <span>💬 0 评论</span>
+            <span>via Reddit AI</span>
+          </div>
+        </div>
+      </div>
+      <div class="share-actions">
+        <button id="download-card" class="btn">下载图片</button>
+        <button id="copy-card" class="btn">复制文本</button>
+      </div>
+    </div>
+
+    <!-- Bookmark Panel -->
+    <div class="bookmark-panel" id="bookmark-panel">
+      <div class="bookmark-header">
+        <span>📌 智能书签</span>
+        <button class="close-btn" id="close-bookmark">✕</button>
+      </div>
+      <div class="bookmark-categories">
+        <button class="category-chip active" data-cat="all">全部</button>
+        <button class="category-chip" data-cat="tech">科技</button>
+        <button class="category-chip" data-cat="news">新闻</button>
+        <button class="category-chip" data-cat="fun">娱乐</button>
+        <button class="category-chip" data-cat="learn">学习</button>
+      </div>
+      <div class="bookmark-list" id="bookmark-list">
+        <p class="empty-text">暂无书签</p>
+      </div>
+      <button id="add-bookmark" class="btn btn-primary">📌 收藏当前帖子</button>
+    </div>
+
+    <!-- Result Section -->
     <div class="result-section" id="result-section">
       <div class="result-header">
         <h3 id="result-title">分析结果</h3>
-        <button class="btn btn-small" id="copy-result">复制</button>
+        <div class="result-actions">
+          <button class="btn btn-small" id="copy-result" title="复制">📋</button>
+          <button class="btn btn-small" id="speak-result" title="朗读">🔊</button>
+        </div>
       </div>
       <div class="result-content" id="result-content">
-        <p class="placeholder-text">点击上方按钮开始分析...</p>
+        <p class="placeholder-text">选择上方功能开始分析...</p>
       </div>
     </div>
 
-    <!-- 加载状态 -->
+    <!-- Loading Overlay -->
     <div class="loading-overlay" id="loading-overlay">
       <div class="spinner"></div>
-      <p>AI 正在分析中...</p>
+      <p id="loading-text">AI 正在分析中...</p>
     </div>
 
     <footer>
-      <p>Reddit AI Assistant v1.0</p>
+      <p>Reddit AI Pro v2.0</p>
     </footer>
   </div>
 
