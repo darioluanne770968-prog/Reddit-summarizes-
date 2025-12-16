@@ -1,5 +1,5 @@
 // Reddit AI Assistant Pro - Complete Implementation
-// 32 Advanced Features across 6 Categories
+// 32+ Advanced Features across 7 Categories
 
 class RedditAIPro {
   constructor() {
@@ -8,11 +8,18 @@ class RedditAIPro {
     this.chatHistory = [];
     this.bookmarks = [];
     this.alerts = [];
+    this.userLabels = {};
+    this.trackedUsers = [];
+    this.monitors = [];
     this.filters = { keywords: [], subreddits: [] };
     this.settings = {
       summaryStyle: 'concise',
-      language: 'zh-CN'
+      language: 'zh-CN',
+      addictionTimer: 30,
+      anonymousMode: false
     };
+    this.sessionStartTime = Date.now();
+    this.timerInterval = null;
     this.init();
   }
 
@@ -20,26 +27,35 @@ class RedditAIPro {
     await this.loadSettings();
     this.bindEvents();
     await this.checkRedditPage();
+    this.startUsageTimer();
   }
 
   async loadSettings() {
     const result = await chrome.storage.local.get([
-      'openai_api_key', 'settings', 'bookmarks', 'alerts', 'filters'
+      'openai_api_key', 'settings', 'bookmarks', 'alerts', 'filters',
+      'userLabels', 'trackedUsers', 'monitors', 'sessionStartTime'
     ]);
 
     if (result.openai_api_key) {
       this.apiKey = result.openai_api_key;
       document.getElementById('api-key').value = '••••••••••••••••';
-      this.updateKeyStatus('API Key 已保存', 'success');
+      this.updateKeyStatus('API Key saved', 'success');
     }
 
     if (result.settings) this.settings = { ...this.settings, ...result.settings };
     if (result.bookmarks) this.bookmarks = result.bookmarks;
     if (result.alerts) this.alerts = result.alerts;
     if (result.filters) this.filters = result.filters;
+    if (result.userLabels) this.userLabels = result.userLabels;
+    if (result.trackedUsers) this.trackedUsers = result.trackedUsers;
+    if (result.monitors) this.monitors = result.monitors;
+    if (result.sessionStartTime) this.sessionStartTime = result.sessionStartTime;
 
     document.getElementById('summary-style').value = this.settings.summaryStyle;
     document.getElementById('output-language').value = this.settings.language;
+    if (this.settings.addictionTimer) {
+      document.getElementById('addiction-timer').value = this.settings.addictionTimer;
+    }
   }
 
   async saveSettings() {
@@ -57,6 +73,7 @@ class RedditAIPro {
     document.getElementById('save-key').addEventListener('click', () => this.saveApiKey());
     document.getElementById('summary-style').addEventListener('change', () => this.saveSettings());
     document.getElementById('output-language').addEventListener('change', () => this.saveSettings());
+    document.getElementById('save-timer').addEventListener('click', () => this.saveAddictionTimer());
 
     // Category tabs
     document.querySelectorAll('.tab-btn').forEach(btn => {
@@ -97,6 +114,24 @@ class RedditAIPro {
     document.querySelectorAll('.category-chip').forEach(chip => {
       chip.addEventListener('click', (e) => this.filterBookmarks(e.target.dataset.cat));
     });
+
+    // Labels panel
+    document.getElementById('close-labels').addEventListener('click', () => this.closePanel('labels'));
+    document.getElementById('add-label').addEventListener('click', () => this.addUserLabel());
+
+    // Monitor panel
+    document.getElementById('close-monitor').addEventListener('click', () => this.closePanel('monitor'));
+    document.getElementById('add-monitor').addEventListener('click', () => this.addMonitor());
+
+    // Search panel
+    document.getElementById('close-search').addEventListener('click', () => this.closePanel('search'));
+    document.getElementById('do-search').addEventListener('click', () => this.doSemanticSearch());
+    document.getElementById('semantic-query').addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') this.doSemanticSearch();
+    });
+
+    // Timer reset
+    document.getElementById('reset-timer').addEventListener('click', () => this.resetUsageTimer());
   }
 
   switchCategory(category) {
@@ -113,14 +148,14 @@ class RedditAIPro {
     const key = keyInput.value.trim();
 
     if (!key || key === '••••••••••••••••') {
-      this.updateKeyStatus('请输入有效的 API Key', 'error');
+      this.updateKeyStatus('Please enter a valid API Key', 'error');
       return;
     }
 
     await chrome.storage.local.set({ openai_api_key: key });
     this.apiKey = key;
     keyInput.value = '••••••••••••••••';
-    this.updateKeyStatus('API Key 保存成功！', 'success');
+    this.updateKeyStatus('API Key saved successfully!', 'success');
   }
 
   updateKeyStatus(message, type) {
@@ -133,11 +168,10 @@ class RedditAIPro {
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab.url.includes('reddit.com')) {
-        this.showResult('提示', '<p class="placeholder-text">请在 Reddit 页面上使用此扩展</p>');
+        this.showResult('Notice', '<p class="placeholder-text">Please use this extension on Reddit pages</p>');
         document.querySelectorAll('.feature-btn').forEach(btn => btn.disabled = true);
         return;
       }
-      // Pre-fetch page data
       const response = await chrome.tabs.sendMessage(tab.id, { action: 'getPageData' });
       if (response && response.success) {
         this.pageData = response.data;
@@ -147,7 +181,7 @@ class RedditAIPro {
     }
   }
 
-  showLoading(show, text = 'AI 正在分析中...') {
+  showLoading(show, text = 'AI is analyzing...') {
     const overlay = document.getElementById('loading-overlay');
     document.getElementById('loading-text').textContent = text;
     overlay.classList.toggle('active', show);
@@ -159,14 +193,27 @@ class RedditAIPro {
 
   async executeFeature(feature) {
     // Special features that open panels
-    const panelFeatures = ['aiChat', 'replyGen', 'shareCard', 'smartBookmark'];
-    if (panelFeatures.includes(feature)) {
-      this.openSpecialPanel(feature);
+    const panelFeatures = {
+      'aiChat': 'chat',
+      'replyGen': 'reply',
+      'shareCard': 'share',
+      'smartBookmark': 'bookmark',
+      'userLabels': 'labels',
+      'scheduledMonitor': 'monitor',
+      'semanticSearch': 'search'
+    };
+
+    if (panelFeatures[feature]) {
+      if (feature === 'shareCard') this.prepareShareCard();
+      if (feature === 'smartBookmark') this.loadBookmarks();
+      if (feature === 'userLabels') this.loadUserLabels();
+      if (feature === 'scheduledMonitor') this.loadMonitors();
+      document.getElementById(`${panelFeatures[feature]}-panel`).classList.add('active');
       return;
     }
 
-    if (!this.apiKey && !['stats', 'voiceRead', 'dataExport'].includes(feature)) {
-      this.showResult('错误', '<p class="placeholder-text">请先设置 OpenAI API Key</p>');
+    if (!this.apiKey && !['stats', 'voiceRead', 'dataExport', 'antiAddiction', 'anonymousMode'].includes(feature)) {
+      this.showResult('Error', '<p class="placeholder-text">Please set OpenAI API Key first</p>');
       return;
     }
 
@@ -177,58 +224,63 @@ class RedditAIPro {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
         const response = await chrome.tabs.sendMessage(tab.id, { action: 'getPageData' });
         if (!response || !response.success) {
-          throw new Error('无法获取页面数据，请刷新页面后重试');
+          throw new Error('Cannot get page data, please refresh and try again');
         }
         this.pageData = response.data;
       }
 
       let result;
       const featureMap = {
-        // Content Analysis
+        // AI Enhanced Reading
+        smartReadMode: () => this.smartReadMode(),
+        emotionHighlight: () => this.emotionHighlight(),
+        readingProgress: () => this.readingProgress(),
+        tldrHover: () => this.tldrHover(),
         smartTldr: () => this.smartTldr(),
-        factCheck: () => this.factCheck(),
-        trendPredict: () => this.trendPredict(),
-        sarcasmDetect: () => this.sarcasmDetect(),
-        botDetect: () => this.botDetect(),
-        argumentMap: () => this.argumentMap(),
-        sentiment: () => this.analyzeSentiment(),
-        controversy: () => this.detectControversy(),
 
-        // User Assistance
-        postHelper: () => this.postHelper(),
-        bestTime: () => this.bestTime(),
-        karmaPredict: () => this.karmaPredict(),
-        relatedPosts: () => this.relatedPosts(),
-        summarize: () => this.summarizePost(),
-
-        // Data Enhancement
-        background: () => this.backgroundInfo(),
-        linkPreview: () => this.linkPreview(),
-        newsVerify: () => this.newsVerify(),
-        termExplain: () => this.termExplain(),
-        contextTrack: () => this.contextTrack(),
-        keywords: () => this.extractKeywords(),
-
-        // Community Insights
-        userProfile: () => this.userProfile(),
-        crossCompare: () => this.crossCompare(),
-        moodTrack: () => this.moodTrack(),
-        hotRadar: () => this.hotRadar(),
-        kolIdentify: () => this.kolIdentify(),
+        // Data Visualization
+        sentimentTrend: () => this.sentimentTrend(),
+        discussionGraph: () => this.discussionGraph(),
+        wordCloud: () => this.wordCloud(),
+        activityHeatmap: () => this.activityHeatmap(),
+        viewpointPie: () => this.viewpointPie(),
         stats: () => this.calculateStats(),
 
-        // Personalization
-        customStyle: () => this.customStyleSummary(),
-        smartAlert: () => this.smartAlert(),
-        readHistory: () => this.readHistory(),
-        contentFilter: () => this.contentFilter(),
-        hotOpinions: () => this.extractHotOpinions(),
+        // Automation
+        emailDigest: () => this.emailDigest(),
+        autoBookmark: () => this.autoBookmark(),
+        notionSync: () => this.notionSync(),
+        crossPlatformSync: () => this.crossPlatformSync(),
 
-        // Advanced Interaction
-        voiceRead: () => this.voiceRead(),
-        multiLang: () => this.multiLangTranslate(),
-        dataExport: () => this.dataExport(),
-        discussion: () => this.summarizeDiscussion()
+        // Social Enhancement
+        userTracker: () => this.userTracker(),
+        userCredibility: () => this.userCredibility(),
+        mentionAlert: () => this.mentionAlert(),
+        similarUsers: () => this.similarUsers(),
+        userProfile: () => this.userProfile(),
+
+        // Content Creation
+        memeGenerator: () => this.memeGenerator(),
+        videoScript: () => this.videoScript(),
+        podcastScript: () => this.podcastScript(),
+        newsArticle: () => this.newsArticle(),
+        twitterThread: () => this.twitterThread(),
+
+        // Advanced Analysis
+        topicDNA: () => this.topicDNA(),
+        sentimentWarning: () => this.sentimentWarning(),
+        contentRecommend: () => this.contentRecommend(),
+        competitorAnalysis: () => this.competitorAnalysis(),
+        audiencePortrait: () => this.audiencePortrait(),
+        factCheck: () => this.factCheck(),
+
+        // Security & Privacy
+        privacyDetect: () => this.privacyDetect(),
+        phishingDetect: () => this.phishingDetect(),
+        anonymousMode: () => this.toggleAnonymousMode(),
+        sensitiveWarning: () => this.sensitiveWarning(),
+        antiAddiction: () => this.showAntiAddiction(),
+        dataExport: () => this.dataExport()
       };
 
       if (featureMap[feature]) {
@@ -236,589 +288,210 @@ class RedditAIPro {
         this.displayResult(feature, result);
       }
     } catch (error) {
-      this.showResult('错误', `<p class="placeholder-text">${error.message}</p>`);
+      this.showResult('Error', `<p class="placeholder-text">${error.message}</p>`);
     } finally {
       this.showLoading(false);
     }
   }
 
-  openSpecialPanel(feature) {
-    switch (feature) {
-      case 'aiChat':
-        document.getElementById('chat-panel').classList.add('active');
-        break;
-      case 'replyGen':
-        document.getElementById('reply-panel').classList.add('active');
-        break;
-      case 'shareCard':
-        this.prepareShareCard();
-        document.getElementById('share-panel').classList.add('active');
-        break;
-      case 'smartBookmark':
-        this.loadBookmarks();
-        document.getElementById('bookmark-panel').classList.add('active');
-        break;
-    }
+  // ============ AI ENHANCED READING ============
+
+  async smartReadMode() {
+    const comments = this.pageData.comments.slice(0, 50);
+    const prompt = `Analyze these Reddit comments and identify:
+1. Most important/insightful comments (top 5)
+2. Low quality comments that should be collapsed
+3. Key sentences to highlight
+
+Comments:
+${comments.map((c, i) => `[${i}] (Score: ${c.score}) ${c.text.slice(0, 200)}`).join('\n')}
+
+Return JSON:
+{
+  "important": [{"index": 0, "reason": "why important"}],
+  "lowQuality": [{"index": 1, "reason": "why low quality"}],
+  "highlights": ["key sentence 1", "key sentence 2"]
+}`;
+
+    const result = await this.callOpenAI(prompt, true);
+
+    // Send to content script to apply
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    chrome.tabs.sendMessage(tab.id, { action: 'applySmartRead', data: result });
+
+    return result;
   }
 
-  // ============ CONTENT ANALYSIS FEATURES ============
+  async emotionHighlight() {
+    const comments = this.pageData.comments.slice(0, 30);
+    const prompt = `Analyze the emotional tone of each comment and categorize:
+
+${comments.map((c, i) => `[${i}] ${c.author}: ${c.text.slice(0, 150)}`).join('\n')}
+
+Return JSON:
+{
+  "emotions": [
+    {"index": 0, "emotion": "positive/negative/neutral/angry/sad/excited", "intensity": 0-100}
+  ],
+  "summary": "Overall emotional atmosphere"
+}`;
+
+    const result = await this.callOpenAI(prompt, true);
+
+    // Send to content script
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    chrome.tabs.sendMessage(tab.id, { action: 'applyEmotionHighlight', data: result });
+
+    return result;
+  }
+
+  async readingProgress() {
+    const totalWords = (this.pageData.content || '').split(/\s+/).length +
+      this.pageData.comments.reduce((sum, c) => sum + c.text.split(/\s+/).length, 0);
+
+    const avgReadingSpeed = 200; // words per minute
+    const estimatedTime = Math.ceil(totalWords / avgReadingSpeed);
+
+    // Send to content script to show progress bar
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    chrome.tabs.sendMessage(tab.id, { action: 'showReadingProgress', data: { totalWords, estimatedTime } });
+
+    return {
+      totalWords,
+      estimatedTime,
+      commentsCount: this.pageData.comments.length,
+      status: 'Progress bar activated on page'
+    };
+  }
+
+  async tldrHover() {
+    // Enable TL;DR hover on page
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    chrome.tabs.sendMessage(tab.id, { action: 'enableTldrHover', apiKey: this.apiKey });
+
+    return {
+      status: 'enabled',
+      message: 'TL;DR hover cards are now active. Hover over long comments to see summaries.'
+    };
+  }
 
   async smartTldr() {
     const stylePrompts = {
-      concise: '用简洁的语言总结，不超过100字',
-      detailed: '详细总结，包含所有重要信息，200-300字',
-      bullet: '用要点列表形式总结，5-7个要点',
-      casual: '用轻松幽默的语气总结，像朋友聊天一样'
+      concise: 'Summarize in under 100 words',
+      detailed: 'Provide detailed summary, 200-300 words',
+      bullet: 'Use bullet points, 5-7 items',
+      casual: 'Summarize in a casual, friendly tone'
     };
 
-    const prompt = `请用${this.getLanguageName()}${stylePrompts[this.settings.summaryStyle]}总结以下Reddit帖子：
+    const prompt = `${stylePrompts[this.settings.summaryStyle]} for this Reddit post:
 
-标题：${this.pageData.title}
-内容：${this.pageData.content || '无正文'}
-Subreddit：r/${this.pageData.subreddit}
+Title: ${this.pageData.title}
+Content: ${this.pageData.content || 'No body text'}
+Subreddit: r/${this.pageData.subreddit}
 
-返回JSON格式：
+Return JSON:
 {
-  "tldr": "摘要内容",
-  "readTime": "预计阅读时间(分钟)",
-  "difficulty": "内容难度(简单/中等/复杂)",
-  "mood": "整体情绪(积极/中性/消极)"
+  "tldr": "summary content",
+  "readTime": "estimated reading time in minutes",
+  "difficulty": "easy/medium/complex",
+  "mood": "positive/neutral/negative"
 }`;
 
     return await this.callOpenAI(prompt, true);
   }
 
-  async factCheck() {
-    const prompt = `分析以下Reddit帖子中的事实性声明，进行核查。
+  // ============ DATA VISUALIZATION ============
 
-标题：${this.pageData.title}
-内容：${this.pageData.content || '无正文'}
-
-返回JSON格式：
-{
-  "claims": [
-    {
-      "claim": "声明内容",
-      "verdict": "verified/questionable/false",
-      "confidence": 0-100,
-      "reason": "判断理由"
-    }
-  ],
-  "overallCredibility": 0-100,
-  "suggestion": "阅读建议"
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async trendPredict() {
-    const prompt = `基于以下Reddit帖子的数据，预测其热度趋势。
-
-标题：${this.pageData.title}
-当前分数：${this.pageData.score}
-评论数：${this.pageData.comments.length}
-Subreddit：r/${this.pageData.subreddit}
-
-返回JSON格式：
-{
-  "currentHeat": 0-100,
-  "predictedPeak": 0-100,
-  "timeToTopeak": "预计达到峰值的时间",
-  "viralPotential": "低/中/高",
-  "factors": [
-    {"factor": "因素名", "impact": "positive/negative", "weight": 0-100}
-  ],
-  "recommendation": "建议"
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async sarcasmDetect() {
-    const comments = this.pageData.comments.slice(0, 20).map(c => c.text).join('\n---\n');
-
-    const prompt = `检测以下Reddit评论中的讽刺、反讽和玩笑内容：
-
-${comments}
-
-返回JSON格式：
-{
-  "sarcasmLevel": 0-100,
-  "examples": [
-    {
-      "text": "评论原文(简短)",
-      "type": "sarcasm/irony/joke/genuine",
-      "explanation": "解释"
-    }
-  ],
-  "dominantTone": "整体语气",
-  "readingTip": "阅读提示"
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async botDetect() {
-    const authors = [...new Set(this.pageData.comments.map(c => c.author))].slice(0, 15);
-    const commentSamples = this.pageData.comments.slice(0, 20);
-
-    const prompt = `分析以下Reddit评论者是否可能是机器人账户：
-
-评论者：${authors.join(', ')}
-评论样本：
-${commentSamples.map(c => `[${c.author}]: ${c.text.slice(0, 100)}`).join('\n')}
-
-返回JSON格式：
-{
-  "suspiciousAccounts": [
-    {
-      "username": "用户名",
-      "botProbability": "high/medium/low",
-      "indicators": ["可疑迹象1", "可疑迹象2"]
-    }
-  ],
-  "overallBotActivity": 0-100,
-  "summary": "总结"
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async argumentMap() {
-    const comments = this.pageData.comments.slice(0, 30).map(c => c.text).join('\n---\n');
-
-    const prompt = `分析Reddit帖子的论点结构，找出主要观点及其支持和反对意见：
-
-标题：${this.pageData.title}
-内容：${this.pageData.content || '无'}
-评论：${comments}
-
-返回JSON格式：
-{
-  "mainArgument": "主要论点",
-  "supportingPoints": [
-    {"point": "支持观点", "strength": 0-100}
-  ],
-  "opposingPoints": [
-    {"point": "反对观点", "strength": 0-100}
-  ],
-  "neutralPoints": ["中立观点"],
-  "consensus": "共识程度(强/中/弱)",
-  "keyDebate": "核心争议点"
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async analyzeSentiment() {
-    const comments = this.pageData.comments.slice(0, 30).map(c => c.text).join('\n---\n');
-
-    const prompt = `分析以下Reddit评论的整体情感倾向：
-
-${comments}
-
-返回JSON格式：
-{
-  "positive": 正面百分比,
-  "neutral": 中性百分比,
-  "negative": 负面百分比,
-  "dominantEmotion": "主要情绪",
-  "emotionBreakdown": {
-    "joy": 0-100,
-    "anger": 0-100,
-    "sadness": 0-100,
-    "surprise": 0-100,
-    "fear": 0-100
-  },
-  "summary": "情感总结"
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async detectControversy() {
-    const comments = this.pageData.comments.slice(0, 30).map(c => c.text).join('\n---\n');
-
-    const prompt = `分析Reddit帖子的争议性：
-
-标题：${this.pageData.title}
-内容：${this.pageData.content || '无'}
-评论：${comments}
-
-返回JSON格式：
-{
-  "controversyLevel": 0-100,
-  "topics": ["争议话题1", "争议话题2"],
-  "polarization": "极化程度(低/中/高)",
-  "sensitiveTags": ["敏感标签"],
-  "summary": "争议总结"
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  // ============ USER ASSISTANCE FEATURES ============
-
-  async postHelper() {
-    const prompt = `作为Reddit写作助手，分析当前subreddit r/${this.pageData.subreddit} 的风格，并提供帖子优化建议。
-
-当前帖子标题：${this.pageData.title}
-
-返回JSON格式：
-{
-  "titleScore": 0-100,
-  "titleSuggestions": ["改进建议1", "改进建议2"],
-  "betterTitles": ["更好的标题选项1", "更好的标题选项2"],
-  "contentTips": ["内容建议"],
-  "subredditStyle": "该社区的风格特点",
-  "commonMistakes": ["常见错误"]
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async bestTime() {
-    const prompt = `分析subreddit r/${this.pageData.subreddit} 的活跃时间，给出最佳发帖建议：
-
-返回JSON格式：
-{
-  "bestDays": ["最佳发帖日(按优先级排序)"],
-  "bestHours": ["最佳时段(UTC时间)"],
-  "worstTimes": ["应避免的时间"],
-  "peakActivity": "高峰期描述",
-  "timezone": "主要用户时区",
-  "recommendation": "具体建议"
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async karmaPredict() {
-    const prompt = `基于帖子数据预测Karma表现：
-
-标题：${this.pageData.title}
-当前分数：${this.pageData.score}
-评论数：${this.pageData.comments.length}
-Subreddit：r/${this.pageData.subreddit}
-
-返回JSON格式：
-{
-  "currentKarma": ${this.pageData.score},
-  "predicted24h": 预计24小时后分数,
-  "predictedFinal": 预计最终分数,
-  "confidence": 0-100,
-  "factors": [
-    {"name": "影响因素", "impact": "+/-数值", "reason": "原因"}
-  ],
-  "percentile": "在该subreddit的排名百分位"
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async relatedPosts() {
-    const prompt = `基于当前帖子内容，推荐可能感兴趣的相关话题：
-
-标题：${this.pageData.title}
-内容：${this.pageData.content || '无'}
-Subreddit：r/${this.pageData.subreddit}
-
-返回JSON格式：
-{
-  "relatedTopics": [
-    {
-      "topic": "相关话题",
-      "relevance": 0-100,
-      "suggestedSubreddits": ["推荐的subreddit"],
-      "searchQuery": "建议的搜索词"
-    }
-  ],
-  "deeperReading": ["深入阅读建议"],
-  "controversialAngles": ["可能引发讨论的角度"]
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async summarizePost() {
-    const prompt = `用${this.getLanguageName()}总结Reddit帖子：
-
-标题：${this.pageData.title}
-内容：${this.pageData.content || '无正文'}
-
-返回JSON格式：
-{
-  "summary": "200字以内的总结",
-  "keyPoints": ["要点1", "要点2", "要点3"],
-  "conclusion": "结论或主旨"
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  // ============ DATA ENHANCEMENT FEATURES ============
-
-  async backgroundInfo() {
-    const prompt = `为Reddit帖子提供背景知识补充：
-
-标题：${this.pageData.title}
-内容：${this.pageData.content || '无'}
-
-返回JSON格式：
-{
-  "context": "背景介绍(100字)",
-  "keyTerms": [
-    {"term": "术语", "explanation": "解释"}
-  ],
-  "relatedEvents": ["相关事件或背景"],
-  "prerequisites": ["理解此帖需要的前置知识"],
-  "furtherReading": ["延伸阅读建议"]
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async linkPreview() {
-    // Extract URLs from content
-    const urlRegex = /(https?:\/\/[^\s]+)/g;
-    const urls = (this.pageData.content || '').match(urlRegex) || [];
-
-    if (urls.length === 0) {
-      return { message: '帖子中未发现外部链接', links: [] };
-    }
-
-    const prompt = `分析这些链接可能包含的内容（基于URL）：
-
-${urls.slice(0, 5).join('\n')}
-
-返回JSON格式：
-{
-  "links": [
-    {
-      "url": "链接地址",
-      "probableContent": "可能的内容类型",
-      "trustLevel": "可信度(高/中/低)",
-      "summary": "可能的内容简述"
-    }
-  ],
-  "warning": "安全提醒（如有）"
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async newsVerify() {
-    const prompt = `对新闻类帖子进行多角度验证分析：
-
-标题：${this.pageData.title}
-内容：${this.pageData.content || '无'}
-
-返回JSON格式：
-{
-  "newsType": "新闻类型",
-  "sourceCredibility": 0-100,
-  "biasIndicators": ["偏见指标"],
-  "missingContext": ["缺失的背景信息"],
-  "alternativeAngles": ["其他角度"],
-  "verificationSteps": ["建议的核实步骤"],
-  "overallAssessment": "总体评估"
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async termExplain() {
-    const allText = `${this.pageData.title} ${this.pageData.content || ''} ${this.pageData.comments.slice(0, 10).map(c => c.text).join(' ')}`;
-
-    const prompt = `识别并解释帖子中的专业术语、缩写和Reddit特有用语：
-
-${allText.slice(0, 2000)}
-
-返回JSON格式：
-{
-  "terms": [
-    {
-      "term": "术语/缩写",
-      "type": "technical/reddit-slang/acronym/jargon",
-      "explanation": "解释",
-      "example": "用法示例"
-    }
-  ],
-  "readingLevel": "阅读难度(初级/中级/高级)"
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async contextTrack() {
-    const prompt = `追踪帖子涉及的上下文和历史背景：
-
-标题：${this.pageData.title}
-内容：${this.pageData.content || '无'}
-Subreddit：r/${this.pageData.subreddit}
-
-返回JSON格式：
-{
-  "timeline": [
-    {"date": "时间", "event": "事件"}
-  ],
-  "keyPlayers": ["关键人物/实体"],
-  "ongoingDevelopments": "持续发展的情况",
-  "historicalContext": "历史背景",
-  "futureImplications": "未来可能的影响"
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async extractKeywords() {
-    const allText = `${this.pageData.title}\n${this.pageData.content || ''}\n${this.pageData.comments.slice(0, 20).map(c => c.text).join('\n')}`;
-
-    const prompt = `提取关键词和主题标签：
-
-${allText.slice(0, 2000)}
-
-返回JSON格式：
-{
-  "keywords": ["关键词1", "关键词2"],
-  "hashtags": ["#标签1", "#标签2"],
-  "topics": ["主题1", "主题2"],
-  "entities": {
-    "people": ["人名"],
-    "organizations": ["组织"],
-    "locations": ["地点"],
-    "products": ["产品"]
-  }
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  // ============ COMMUNITY INSIGHTS FEATURES ============
-
-  async userProfile() {
-    const authors = this.pageData.comments.map(c => ({ author: c.author, text: c.text, score: c.score }));
-    const topAuthors = [...new Map(authors.map(a => [a.author, a])).values()].slice(0, 5);
-
-    const prompt = `分析这些Reddit评论者的风格画像：
-
-${topAuthors.map(a => `${a.author}: "${a.text.slice(0, 150)}"`).join('\n')}
-
-返回JSON格式：
-{
-  "profiles": [
-    {
-      "username": "用户名",
-      "style": "发言风格",
-      "expertise": ["可能的专业领域"],
-      "sentiment": "情感倾向",
-      "influence": "低/中/高"
-    }
-  ]
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async crossCompare() {
-    const prompt = `分析如果这个话题在其他subreddit讨论会有什么不同：
-
-标题：${this.pageData.title}
-当前Subreddit：r/${this.pageData.subreddit}
-
-返回JSON格式：
-{
-  "currentSubStyle": "当前社区的讨论风格",
-  "comparisons": [
-    {
-      "subreddit": "其他可能讨论的subreddit",
-      "expectedTone": "预期的讨论语气",
-      "focusPoints": ["关注点"],
-      "likelyReception": "可能的反应"
-    }
-  ],
-  "universalThemes": ["跨社区的共同主题"]
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async moodTrack() {
+  async sentimentTrend() {
     const comments = this.pageData.comments.slice(0, 40);
-    // Simulate time-based analysis
-    const firstHalf = comments.slice(0, 20).map(c => c.text).join('\n');
-    const secondHalf = comments.slice(20).map(c => c.text).join('\n');
+    const prompt = `Analyze sentiment progression in these comments (ordered by time/appearance):
 
-    const prompt = `追踪讨论的情绪变化：
+${comments.map((c, i) => `[${i}] ${c.text.slice(0, 100)}`).join('\n')}
 
-早期评论：${firstHalf.slice(0, 800)}
-后期评论：${secondHalf.slice(0, 800)}
-
-返回JSON格式：
+Return JSON:
 {
-  "initialMood": "初期情绪",
-  "currentMood": "当前情绪",
-  "moodShift": "情绪转变(积极/稳定/消极)",
-  "turningPoints": ["情绪转折点"],
-  "prediction": "情绪趋势预测",
-  "healthScore": 0-100
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async hotRadar() {
-    const prompt = `分析当前帖子是否涉及热点话题：
-
-标题：${this.pageData.title}
-内容：${this.pageData.content || '无'}
-Subreddit：r/${this.pageData.subreddit}
-分数：${this.pageData.score}
-
-返回JSON格式：
-{
-  "isHot": true/false,
-  "hotTopics": ["涉及的热点话题"],
-  "trendingScore": 0-100,
-  "relatedTrends": ["相关趋势"],
-  "peakWindow": "热度高峰期预测",
-  "viralElements": ["病毒传播要素"]
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  async kolIdentify() {
-    const authorStats = {};
-    this.pageData.comments.forEach(c => {
-      if (!authorStats[c.author]) {
-        authorStats[c.author] = { count: 0, totalScore: 0 };
-      }
-      authorStats[c.author].count++;
-      authorStats[c.author].totalScore += c.score;
-    });
-
-    const topUsers = Object.entries(authorStats)
-      .map(([author, stats]) => ({ author, ...stats, avgScore: stats.totalScore / stats.count }))
-      .sort((a, b) => b.totalScore - a.totalScore)
-      .slice(0, 10);
-
-    const prompt = `识别这个讨论中的意见领袖：
-
-活跃用户数据：
-${topUsers.map(u => `${u.author}: ${u.count}条评论, 总分${u.totalScore}`).join('\n')}
-
-返回JSON格式：
-{
-  "kols": [
-    {
-      "username": "用户名",
-      "influenceScore": 0-100,
-      "role": "角色(专家/引导者/热心用户等)",
-      "characteristics": ["特征"]
-    }
+  "trend": [
+    {"position": 0, "sentiment": -100 to 100, "label": "early comments"}
   ],
-  "communityDynamics": "社区动态分析"
+  "shifts": ["Notable shift at position X because..."],
+  "overall": "trending positive/negative/stable"
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  async discussionGraph() {
+    const comments = this.pageData.comments.slice(0, 30);
+    const prompt = `Analyze the discussion structure and relationships:
+
+${comments.map((c, i) => `[${i}] ${c.author}: ${c.text.slice(0, 100)}`).join('\n')}
+
+Return JSON:
+{
+  "nodes": [{"id": "author", "comments": 3, "influence": 0-100}],
+  "connections": [{"from": "author1", "to": "author2", "type": "agree/disagree/reply"}],
+  "clusters": [{"topic": "sub-topic", "participants": ["author1", "author2"]}],
+  "mainDiscussion": "Central theme being discussed"
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  async wordCloud() {
+    const allText = `${this.pageData.title} ${this.pageData.content || ''} ${this.pageData.comments.map(c => c.text).join(' ')}`;
+
+    const prompt = `Extract key terms for a word cloud from this Reddit discussion:
+
+${allText.slice(0, 3000)}
+
+Return JSON:
+{
+  "words": [
+    {"text": "word", "weight": 1-100, "sentiment": "positive/negative/neutral"}
+  ],
+  "phrases": [{"text": "common phrase", "count": 5}],
+  "categories": {"technical": ["term1"], "emotional": ["term2"], "topical": ["term3"]}
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  async activityHeatmap() {
+    // Simulate activity analysis based on comment patterns
+    const prompt = `Based on this subreddit r/${this.pageData.subreddit} and post data, predict user activity patterns:
+
+Post score: ${this.pageData.score}
+Comments: ${this.pageData.comments.length}
+
+Return JSON:
+{
+  "peakHours": [{"hour": 14, "activity": 0-100, "timezone": "UTC"}],
+  "peakDays": [{"day": "Monday", "activity": 0-100}],
+  "bestPostingTime": "Specific recommendation",
+  "audienceTimezone": "Primary timezone of users"
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  async viewpointPie() {
+    const comments = this.pageData.comments.slice(0, 40).map(c => c.text).join('\n---\n');
+
+    const prompt = `Categorize the viewpoints in this discussion:
+
+Title: ${this.pageData.title}
+Comments:
+${comments}
+
+Return JSON:
+{
+  "viewpoints": [
+    {"position": "Support X", "percentage": 40, "keyArguments": ["arg1", "arg2"]},
+    {"position": "Against X", "percentage": 35, "keyArguments": ["arg1"]},
+    {"position": "Neutral", "percentage": 25, "keyArguments": ["arg1"]}
+  ],
+  "consensus": "Level of agreement (high/medium/low)",
+  "mainDebate": "Core disagreement"
 }`;
 
     return await this.callOpenAI(prompt, true);
@@ -833,7 +506,6 @@ ${topUsers.map(u => `${u.author}: ${u.count}条评论, 总分${u.totalScore}`).j
     const avgLength = totalComments > 0
       ? Math.round(comments.reduce((sum, c) => sum + c.text.length, 0) / totalComments)
       : 0;
-
     const uniqueAuthors = new Set(comments.map(c => c.author)).size;
 
     return {
@@ -848,124 +520,386 @@ ${topUsers.map(u => `${u.author}: ${u.count}条评论, 总分${u.totalScore}`).j
     };
   }
 
-  // ============ PERSONALIZATION FEATURES ============
+  // ============ AUTOMATION FEATURES ============
 
-  async customStyleSummary() {
-    const styles = {
-      concise: '简洁专业，像新闻标题',
-      detailed: '详细全面，像学术摘要',
-      bullet: '要点清单，便于快速浏览',
-      casual: '轻松有趣，像朋友聊天'
+  async addMonitor() {
+    const url = document.getElementById('monitor-url').value.trim();
+    const interval = document.getElementById('monitor-interval').value;
+
+    if (!url) return;
+
+    const monitor = {
+      id: Date.now(),
+      url,
+      interval: parseInt(interval),
+      createdAt: new Date().toISOString(),
+      lastCheck: null
     };
 
-    const prompt = `用"${styles[this.settings.summaryStyle]}"的风格，用${this.getLanguageName()}总结：
+    this.monitors.push(monitor);
+    await chrome.storage.local.set({ monitors: this.monitors });
 
-标题：${this.pageData.title}
-内容：${this.pageData.content || '无'}
+    // Set up alarm
+    chrome.alarms.create(`monitor-${monitor.id}`, { periodInMinutes: monitor.interval });
 
-返回JSON格式：
-{
-  "styledSummary": "风格化的总结",
-  "style": "${this.settings.summaryStyle}",
-  "alternativeStyles": {
-    "formal": "正式版本(一句话)",
-    "casual": "轻松版本(一句话)",
-    "clickbait": "标题党版本(一句话)"
-  }
-}`;
-
-    return await this.callOpenAI(prompt, true);
+    this.loadMonitors();
+    document.getElementById('monitor-url').value = '';
   }
 
-  async smartAlert() {
-    return {
-      currentAlerts: this.alerts,
-      suggestedAlerts: [
-        { keyword: this.pageData.subreddit, type: 'subreddit' },
-        { keyword: this.pageData.title.split(' ')[0], type: 'topic' }
-      ],
-      instructions: '在设置中添加关键词，当相关内容出现时会提醒你'
-    };
-  }
-
-  async readHistory() {
-    const history = await chrome.storage.local.get(['readHistory']) || { readHistory: [] };
-
-    return {
-      totalRead: history.readHistory?.length || 0,
-      recentTopics: ['功能开发中'],
-      favoriteSubreddits: [this.pageData.subreddit],
-      readingPattern: '功能开发中 - 将分析你的阅读习惯',
-      recommendation: '继续使用以获取个性化推荐'
-    };
-  }
-
-  async contentFilter() {
-    return {
-      currentFilters: this.filters,
-      suggestedFilters: ['政治', '剧透', '广告'],
-      instructions: '添加关键词来过滤不想看的内容类型'
-    };
-  }
-
-  async extractHotOpinions() {
-    const topComments = this.pageData.comments
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 10);
-
-    const prompt = `提取最有价值的观点：
-
-${topComments.map(c => `[${c.score}分] ${c.text}`).join('\n---\n')}
-
-返回JSON格式：
-{
-  "opinions": [
-    {"votes": 分数, "text": "观点总结(50字内)", "value": "价值点"}
-  ],
-  "consensus": "共识观点",
-  "uniqueInsight": "独特见解"
-}`;
-
-    return await this.callOpenAI(prompt, true);
-  }
-
-  // ============ ADVANCED INTERACTION FEATURES ============
-
-  async sendChatMessage() {
-    const input = document.getElementById('chat-input');
-    const question = input.value.trim();
-    if (!question) return;
-
-    // Add user message
-    this.addChatMessage(question, 'user');
-    input.value = '';
-
-    // Generate response
-    const context = `帖子标题：${this.pageData.title}\n内容：${this.pageData.content || '无'}\n评论摘要：${this.pageData.comments.slice(0, 5).map(c => c.text).join('\n')}`;
-
-    const prompt = `基于以下Reddit帖子回答用户问题：
-
-${context}
-
-用户问题：${question}
-
-请用${this.getLanguageName()}简洁回答。`;
-
-    try {
-      const response = await this.callOpenAI(prompt);
-      this.addChatMessage(response, 'assistant');
-    } catch (error) {
-      this.addChatMessage('抱歉，出现错误：' + error.message, 'assistant');
+  loadMonitors() {
+    const list = document.getElementById('monitor-list');
+    if (this.monitors.length === 0) {
+      list.innerHTML = '<p class="empty-text">No monitors set</p>';
+      return;
     }
+
+    list.innerHTML = this.monitors.map(m => `
+      <div class="monitor-item" data-id="${m.id}">
+        <span>${m.url.slice(0, 40)}...</span>
+        <span>Every ${m.interval} min</span>
+        <button class="btn btn-small delete-monitor" data-id="${m.id}">X</button>
+      </div>
+    `).join('');
+
+    list.querySelectorAll('.delete-monitor').forEach(btn => {
+      btn.addEventListener('click', (e) => this.deleteMonitor(e.target.dataset.id));
+    });
   }
 
-  addChatMessage(text, role) {
-    const container = document.getElementById('chat-messages');
-    const div = document.createElement('div');
-    div.className = `chat-message ${role}`;
-    div.innerHTML = `<p>${text}</p>`;
-    container.appendChild(div);
-    container.scrollTop = container.scrollHeight;
+  async deleteMonitor(id) {
+    this.monitors = this.monitors.filter(m => m.id !== parseInt(id));
+    await chrome.storage.local.set({ monitors: this.monitors });
+    chrome.alarms.clear(`monitor-${id}`);
+    this.loadMonitors();
+  }
+
+  async emailDigest() {
+    return {
+      status: 'setup_required',
+      message: 'Email digest requires email configuration',
+      instructions: [
+        '1. Configure email in settings',
+        '2. Select topics to track',
+        '3. Set digest frequency (daily/weekly)'
+      ],
+      preview: `Would include: Top posts from r/${this.pageData.subreddit}`
+    };
+  }
+
+  async autoBookmark() {
+    const prompt = `Analyze if this post is worth bookmarking based on:
+
+Title: ${this.pageData.title}
+Score: ${this.pageData.score}
+Comments: ${this.pageData.comments.length}
+Content: ${(this.pageData.content || '').slice(0, 500)}
+
+Return JSON:
+{
+  "shouldBookmark": true/false,
+  "quality": 0-100,
+  "reasons": ["reason1", "reason2"],
+  "category": "tech/news/fun/learn",
+  "tags": ["tag1", "tag2"]
+}`;
+
+    const result = await this.callOpenAI(prompt, true);
+
+    if (result.shouldBookmark) {
+      await this.addBookmark(result.category, result.tags);
+    }
+
+    return result;
+  }
+
+  async notionSync() {
+    return {
+      status: 'setup_required',
+      message: 'Notion sync requires API integration',
+      instructions: [
+        '1. Get Notion API key from notion.so/my-integrations',
+        '2. Create a database for Reddit saves',
+        '3. Connect database to this extension'
+      ],
+      wouldSync: {
+        title: this.pageData.title,
+        url: this.pageData.url,
+        subreddit: this.pageData.subreddit
+      }
+    };
+  }
+
+  async crossPlatformSync() {
+    const syncData = {
+      bookmarks: this.bookmarks,
+      labels: this.userLabels,
+      settings: this.settings,
+      lastSync: new Date().toISOString()
+    };
+
+    // In real implementation, this would sync to a cloud service
+    await chrome.storage.sync.set({ syncData });
+
+    return {
+      status: 'synced',
+      items: {
+        bookmarks: this.bookmarks.length,
+        labels: Object.keys(this.userLabels).length,
+        settings: 'synced'
+      },
+      lastSync: syncData.lastSync
+    };
+  }
+
+  // ============ SOCIAL ENHANCEMENT ============
+
+  async userTracker() {
+    const authors = [...new Set(this.pageData.comments.map(c => c.author))];
+
+    return {
+      currentUsers: authors.slice(0, 20),
+      trackedUsers: this.trackedUsers,
+      instructions: 'Click on a username to start tracking their posts'
+    };
+  }
+
+  async addUserLabel() {
+    const username = document.getElementById('label-username').value.trim();
+    const label = document.getElementById('label-text').value.trim();
+    const color = document.getElementById('label-color').value;
+
+    if (!username || !label) return;
+
+    this.userLabels[username] = { label, color, createdAt: new Date().toISOString() };
+    await chrome.storage.local.set({ userLabels: this.userLabels });
+
+    // Apply label on page
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    chrome.tabs.sendMessage(tab.id, { action: 'applyUserLabels', labels: this.userLabels });
+
+    this.loadUserLabels();
+    document.getElementById('label-username').value = '';
+    document.getElementById('label-text').value = '';
+  }
+
+  loadUserLabels() {
+    const list = document.getElementById('labels-list');
+    const labels = Object.entries(this.userLabels);
+
+    if (labels.length === 0) {
+      list.innerHTML = '<p class="empty-text">No labels yet</p>';
+      return;
+    }
+
+    list.innerHTML = labels.map(([user, data]) => `
+      <div class="label-item">
+        <span class="label-tag ${data.color}">u/${user}: ${data.label}</span>
+        <button class="btn btn-small delete-label" data-user="${user}">X</button>
+      </div>
+    `).join('');
+
+    list.querySelectorAll('.delete-label').forEach(btn => {
+      btn.addEventListener('click', (e) => this.deleteLabel(e.target.dataset.user));
+    });
+  }
+
+  async deleteLabel(username) {
+    delete this.userLabels[username];
+    await chrome.storage.local.set({ userLabels: this.userLabels });
+    this.loadUserLabels();
+  }
+
+  async userCredibility() {
+    const authors = this.pageData.comments.map(c => ({ author: c.author, score: c.score, length: c.text.length }));
+    const authorStats = {};
+
+    authors.forEach(a => {
+      if (!authorStats[a.author]) {
+        authorStats[a.author] = { comments: 0, totalScore: 0, avgLength: 0 };
+      }
+      authorStats[a.author].comments++;
+      authorStats[a.author].totalScore += a.score;
+      authorStats[a.author].avgLength = (authorStats[a.author].avgLength + a.length) / 2;
+    });
+
+    const prompt = `Analyze user credibility based on their comments in this discussion:
+
+${Object.entries(authorStats).slice(0, 10).map(([user, stats]) =>
+  `${user}: ${stats.comments} comments, avg score ${(stats.totalScore/stats.comments).toFixed(1)}`
+).join('\n')}
+
+Return JSON:
+{
+  "users": [
+    {"username": "user1", "credibility": 0-100, "factors": ["high engagement", "quality content"], "risk": "low/medium/high"}
+  ],
+  "overallQuality": "Assessment of discussion quality"
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  async mentionAlert() {
+    return {
+      status: 'configured',
+      currentAlerts: this.alerts,
+      message: 'You will be notified when tracked keywords or users are mentioned',
+      setupInstructions: 'Add keywords or usernames to track in the Automation tab'
+    };
+  }
+
+  async similarUsers() {
+    const topAuthors = [...new Set(this.pageData.comments.map(c => c.author))].slice(0, 5);
+
+    const prompt = `Based on these active users in r/${this.pageData.subreddit}:
+
+${topAuthors.join(', ')}
+
+Suggest what kind of similar users might be found in related subreddits.
+
+Return JSON:
+{
+  "similarProfiles": [
+    {"type": "user archetype", "interests": ["interest1"], "relatedSubreddits": ["r/sub1"]}
+  ],
+  "recommendations": ["How to find similar users"]
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  async userProfile() {
+    const authors = this.pageData.comments.map(c => ({ author: c.author, text: c.text, score: c.score }));
+    const topAuthors = [...new Map(authors.map(a => [a.author, a])).values()].slice(0, 5);
+
+    const prompt = `Create user profiles for these commenters:
+
+${topAuthors.map(a => `${a.author}: "${a.text.slice(0, 150)}"`).join('\n')}
+
+Return JSON:
+{
+  "profiles": [
+    {
+      "username": "username",
+      "style": "communication style",
+      "expertise": ["possible expertise areas"],
+      "sentiment": "typical sentiment",
+      "influence": "low/medium/high"
+    }
+  ]
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  // ============ CONTENT CREATION ============
+
+  async memeGenerator() {
+    const prompt = `Generate meme ideas based on this Reddit post:
+
+Title: ${this.pageData.title}
+Content: ${(this.pageData.content || '').slice(0, 500)}
+Top comments: ${this.pageData.comments.slice(0, 3).map(c => c.text.slice(0, 100)).join('\n')}
+
+Return JSON:
+{
+  "memes": [
+    {
+      "template": "Drake/Distracted Boyfriend/etc",
+      "topText": "top text",
+      "bottomText": "bottom text",
+      "description": "why this is funny"
+    }
+  ],
+  "viralPotential": 0-100
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  async videoScript() {
+    const prompt = `Convert this Reddit post into a YouTube video script:
+
+Title: ${this.pageData.title}
+Content: ${this.pageData.content || 'No body'}
+Top comments: ${this.pageData.comments.slice(0, 10).map(c => c.text).join('\n')}
+
+Return JSON:
+{
+  "title": "Video title",
+  "hook": "Opening hook (first 5 seconds)",
+  "intro": "Introduction script",
+  "mainPoints": [
+    {"point": "Point 1", "script": "What to say", "visualSuggestion": "What to show"}
+  ],
+  "commentsSection": "Script for reading comments",
+  "outro": "Closing script",
+  "estimatedLength": "X minutes"
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  async podcastScript() {
+    const prompt = `Create a podcast discussion script from this Reddit post:
+
+Title: ${this.pageData.title}
+Content: ${this.pageData.content || ''}
+Key comments: ${this.pageData.comments.slice(0, 15).map(c => c.text).join('\n')}
+
+Return JSON:
+{
+  "episodeTitle": "Episode title",
+  "intro": "Host introduction",
+  "segments": [
+    {"name": "Segment 1", "duration": "5 min", "talkingPoints": ["point1", "point2"]}
+  ],
+  "discussionQuestions": ["Question for discussion"],
+  "outro": "Closing remarks"
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  async newsArticle() {
+    const prompt = `Transform this Reddit discussion into a news article:
+
+Title: ${this.pageData.title}
+Subreddit: r/${this.pageData.subreddit}
+Content: ${this.pageData.content || ''}
+Score: ${this.pageData.score}
+Comments: ${this.pageData.comments.slice(0, 20).map(c => `"${c.text.slice(0, 100)}" - ${c.author}`).join('\n')}
+
+Return JSON:
+{
+  "headline": "News headline",
+  "subheadline": "Sub-headline",
+  "lead": "Opening paragraph",
+  "body": ["Paragraph 1", "Paragraph 2"],
+  "quotes": [{"text": "Quote", "attribution": "Reddit user"}],
+  "conclusion": "Closing paragraph"
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  async twitterThread() {
+    const prompt = `Convert this Reddit post into a Twitter/X thread:
+
+Title: ${this.pageData.title}
+Content: ${this.pageData.content || ''}
+Key points from comments: ${this.pageData.comments.slice(0, 10).map(c => c.text.slice(0, 100)).join('\n')}
+
+Return JSON:
+{
+  "tweets": [
+    {"number": 1, "content": "Tweet content (max 280 chars)", "type": "hook/point/quote/cta"}
+  ],
+  "hashtags": ["relevant", "hashtags"],
+  "bestPostingTime": "When to post"
+}`;
+
+    return await this.callOpenAI(prompt, true);
   }
 
   async generateReplyContent() {
@@ -973,132 +907,312 @@ ${context}
     const length = document.getElementById('reply-length').value;
 
     const toneMap = {
-      friendly: '友好温和',
-      professional: '专业正式',
-      humorous: '幽默风趣',
-      supportive: '支持鼓励',
-      critical: '批判性思考'
+      friendly: 'warm and friendly',
+      professional: 'professional and formal',
+      humorous: 'funny and witty',
+      supportive: 'supportive and encouraging',
+      critical: 'constructively critical'
     };
 
     const lengthMap = {
-      short: '1-2句话',
-      medium: '3-5句话',
-      long: '一段详细回复'
+      short: '1-2 sentences',
+      medium: '3-5 sentences',
+      long: 'a detailed paragraph'
     };
 
-    this.showLoading(true, '生成回复中...');
+    this.showLoading(true, 'Generating reply...');
 
     try {
-      const prompt = `为以下Reddit帖子生成${toneMap[tone]}语气的回复，长度为${lengthMap[length]}：
+      const prompt = `Generate ${lengthMap[length]} reply with a ${toneMap[tone]} tone for:
 
-标题：${this.pageData.title}
-内容：${this.pageData.content || '无'}
+Title: ${this.pageData.title}
+Content: ${this.pageData.content || 'No body'}
 
-生成3个不同的回复选项，用${this.getLanguageName()}：`;
+Generate 3 different reply options:`;
 
       const response = await this.callOpenAI(prompt);
       document.getElementById('reply-result').innerHTML = `<div class="summary-item"><p>${response.replace(/\n/g, '<br>')}</p></div>`;
     } catch (error) {
-      document.getElementById('reply-result').innerHTML = `<p class="placeholder-text">生成失败：${error.message}</p>`;
+      document.getElementById('reply-result').innerHTML = `<p class="placeholder-text">Generation failed: ${error.message}</p>`;
     } finally {
       this.showLoading(false);
     }
   }
 
-  voiceRead() {
-    const text = `${this.pageData.title}. ${this.pageData.content || '这是一个链接帖子'}`;
+  // ============ ADVANCED ANALYSIS ============
 
-    if ('speechSynthesis' in window) {
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = this.settings.language === 'zh-CN' ? 'zh-CN' : 'en-US';
-      utterance.rate = 0.9;
-      speechSynthesis.speak(utterance);
+  async topicDNA() {
+    const allText = `${this.pageData.title} ${this.pageData.content || ''} ${this.pageData.comments.slice(0, 30).map(c => c.text).join(' ')}`;
 
-      return {
-        status: 'playing',
-        text: text.slice(0, 200) + '...',
-        tip: '点击浏览器的停止按钮可以停止播放'
-      };
-    } else {
-      return {
-        status: 'unsupported',
-        message: '您的浏览器不支持语音合成'
-      };
-    }
-  }
+    const prompt = `Perform deep topic DNA analysis:
 
-  async prepareShareCard() {
-    const card = document.getElementById('share-card');
-    card.querySelector('.card-subreddit').textContent = `r/${this.pageData.subreddit}`;
-    card.querySelector('.card-score').textContent = `⬆️ ${this.pageData.score}`;
-    card.querySelector('.card-title').textContent = this.pageData.title;
-    card.querySelector('.card-footer span:first-child').textContent = `💬 ${this.pageData.comments.length} 评论`;
+${allText.slice(0, 3000)}
 
-    // Generate summary
-    if (this.apiKey) {
-      try {
-        const prompt = `用一句话总结：${this.pageData.title}`;
-        const summary = await this.callOpenAI(prompt);
-        card.querySelector('.card-summary').textContent = summary;
-      } catch (e) {
-        card.querySelector('.card-summary').textContent = this.pageData.content?.slice(0, 100) || '点击查看详情';
-      }
-    } else {
-      card.querySelector('.card-summary').textContent = this.pageData.content?.slice(0, 100) || '点击查看详情';
-    }
-  }
-
-  async downloadShareCard() {
-    const card = document.getElementById('share-card');
-    // Simple implementation - create canvas from card
-    const text = `【${this.pageData.subreddit}】${this.pageData.title}\n\n${card.querySelector('.card-summary').textContent}\n\n⬆️ ${this.pageData.score} | 💬 ${this.pageData.comments.length} 评论\n\nvia Reddit AI`;
-
-    const blob = new Blob([text], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'reddit-share.txt';
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  async copyShareCard() {
-    const card = document.getElementById('share-card');
-    const text = `【r/${this.pageData.subreddit}】${this.pageData.title}\n\n${card.querySelector('.card-summary').textContent}\n\n⬆️ ${this.pageData.score} | 💬 ${this.pageData.comments.length} 评论`;
-
-    await navigator.clipboard.writeText(text);
-    alert('已复制到剪贴板！');
-  }
-
-  async multiLangTranslate() {
-    const targetLang = this.settings.language;
-    const langNames = {
-      'zh-CN': '中文',
-      'en': 'English',
-      'ja': '日本語',
-      'ko': '한국어'
-    };
-
-    const topComments = this.pageData.comments
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 5);
-
-    const prompt = `将以下内容翻译成${langNames[targetLang]}：
-
-标题：${this.pageData.title}
-内容：${this.pageData.content || '无正文'}
-
-热门评论：
-${topComments.map(c => c.text).join('\n---\n')}
-
-返回JSON格式：
+Return JSON:
 {
-  "title": "翻译后的标题",
-  "content": "翻译后的内容",
-  "comments": ["翻译后的评论1", "翻译后的评论2", ...]
+  "core": "Core topic",
+  "components": [
+    {"element": "Topic element", "weight": 0-100, "type": "factual/emotional/controversial"}
+  ],
+  "connections": ["Connected topics"],
+  "evolution": "How topic might evolve",
+  "predictedDiscussions": ["Future discussion topics"]
 }`;
 
     return await this.callOpenAI(prompt, true);
+  }
+
+  async sentimentWarning() {
+    const comments = this.pageData.comments.slice(0, 40);
+
+    const prompt = `Detect negative sentiment trends and potential issues:
+
+${comments.map(c => c.text.slice(0, 100)).join('\n')}
+
+Return JSON:
+{
+  "warningLevel": "low/medium/high/critical",
+  "issues": [
+    {"type": "harassment/toxicity/misinformation/etc", "severity": 0-100, "examples": ["quote"]}
+  ],
+  "trend": "improving/stable/worsening",
+  "recommendations": ["How to address"]
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  async contentRecommend() {
+    const prompt = `Based on this content, recommend related reading:
+
+Title: ${this.pageData.title}
+Subreddit: r/${this.pageData.subreddit}
+Content: ${(this.pageData.content || '').slice(0, 500)}
+
+Return JSON:
+{
+  "recommendations": [
+    {"type": "subreddit/topic/search", "value": "r/example or search term", "relevance": 0-100, "reason": "why relevant"}
+  ],
+  "relatedTopics": ["topic1", "topic2"],
+  "deepDive": ["More specific topics to explore"]
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  async competitorAnalysis() {
+    const prompt = `Analyze brand/product mentions and sentiment in this discussion:
+
+Title: ${this.pageData.title}
+Content: ${this.pageData.content || ''}
+Comments: ${this.pageData.comments.slice(0, 20).map(c => c.text).join('\n')}
+
+Return JSON:
+{
+  "brands": [
+    {"name": "Brand/Product", "mentions": 5, "sentiment": 0-100, "context": "how mentioned"}
+  ],
+  "comparisons": ["Brand A vs Brand B discussions"],
+  "opportunities": ["Insights for marketing"],
+  "threats": ["Negative discussions to address"]
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  async audiencePortrait() {
+    const prompt = `Create an audience portrait for this post:
+
+Subreddit: r/${this.pageData.subreddit}
+Title: ${this.pageData.title}
+Comment samples: ${this.pageData.comments.slice(0, 15).map(c => c.text.slice(0, 100)).join('\n')}
+
+Return JSON:
+{
+  "demographics": {
+    "likelyAge": "age range",
+    "interests": ["interest1", "interest2"],
+    "expertise": "novice/intermediate/expert",
+    "location": "likely regions"
+  },
+  "psychographics": {
+    "values": ["value1"],
+    "motivations": ["why they engage"],
+    "painPoints": ["frustrations"]
+  },
+  "engagementStyle": "How this audience typically engages"
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  async factCheck() {
+    const prompt = `Fact-check claims in this post:
+
+Title: ${this.pageData.title}
+Content: ${this.pageData.content || ''}
+
+Return JSON:
+{
+  "claims": [
+    {"claim": "Statement made", "verdict": "verified/questionable/false", "confidence": 0-100, "reason": "why"}
+  ],
+  "overallCredibility": 0-100,
+  "suggestion": "Reading recommendation"
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  // ============ SECURITY & PRIVACY ============
+
+  async privacyDetect() {
+    const allText = `${this.pageData.content || ''} ${this.pageData.comments.map(c => c.text).join(' ')}`;
+
+    const prompt = `Detect potential privacy leaks in this content:
+
+${allText.slice(0, 3000)}
+
+Return JSON:
+{
+  "risks": [
+    {"type": "email/phone/address/name/etc", "severity": "low/medium/high", "location": "where found", "recommendation": "what to do"}
+  ],
+  "overallRisk": "low/medium/high",
+  "summary": "Privacy assessment"
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  async phishingDetect() {
+    const urlRegex = /(https?:\/\/[^\s]+)/g;
+    const urls = (this.pageData.content || '').match(urlRegex) || [];
+    const commentUrls = this.pageData.comments.flatMap(c => c.text.match(urlRegex) || []);
+    const allUrls = [...urls, ...commentUrls].slice(0, 20);
+
+    if (allUrls.length === 0) {
+      return { message: 'No external links found', risks: [] };
+    }
+
+    const prompt = `Analyze these URLs for potential phishing/security risks:
+
+${allUrls.join('\n')}
+
+Return JSON:
+{
+  "links": [
+    {"url": "url", "risk": "low/medium/high", "type": "legitimate/suspicious/dangerous", "reason": "why"}
+  ],
+  "summary": "Overall safety assessment"
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  toggleAnonymousMode() {
+    this.settings.anonymousMode = !this.settings.anonymousMode;
+    chrome.storage.local.set({ settings: this.settings });
+
+    // Send to content script
+    chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
+      chrome.tabs.sendMessage(tab.id, { action: 'setAnonymousMode', enabled: this.settings.anonymousMode });
+    });
+
+    return {
+      status: this.settings.anonymousMode ? 'enabled' : 'disabled',
+      message: this.settings.anonymousMode
+        ? 'Anonymous mode ON - Your browsing traces are hidden'
+        : 'Anonymous mode OFF',
+      features: this.settings.anonymousMode
+        ? ['Username hidden', 'Voting hidden', 'History not tracked']
+        : []
+    };
+  }
+
+  async sensitiveWarning() {
+    const prompt = `Analyze this content for sensitive material:
+
+Title: ${this.pageData.title}
+Content: ${(this.pageData.content || '').slice(0, 1000)}
+Sample comments: ${this.pageData.comments.slice(0, 10).map(c => c.text.slice(0, 100)).join('\n')}
+
+Return JSON:
+{
+  "warnings": [
+    {"type": "violence/nsfw/politics/spoilers/etc", "severity": "mild/moderate/severe", "description": "what specifically"}
+  ],
+  "overallRating": "safe/mild/moderate/severe",
+  "recommendation": "Should user proceed?"
+}`;
+
+    return await this.callOpenAI(prompt, true);
+  }
+
+  // Anti-addiction features
+  saveAddictionTimer() {
+    const minutes = parseInt(document.getElementById('addiction-timer').value) || 30;
+    this.settings.addictionTimer = minutes;
+    chrome.storage.local.set({ settings: this.settings });
+    this.updateKeyStatus(`Timer set to ${minutes} minutes`, 'success');
+  }
+
+  startUsageTimer() {
+    const display = document.getElementById('timer-display');
+    const text = document.getElementById('timer-text');
+
+    if (this.settings.addictionTimer > 0) {
+      display.style.display = 'flex';
+
+      this.timerInterval = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - this.sessionStartTime) / 1000);
+        const minutes = Math.floor(elapsed / 60);
+        const seconds = elapsed % 60;
+        text.textContent = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+
+        // Check if limit reached
+        if (minutes >= this.settings.addictionTimer) {
+          this.showAddictionWarning();
+        }
+      }, 1000);
+    }
+  }
+
+  resetUsageTimer() {
+    this.sessionStartTime = Date.now();
+    chrome.storage.local.set({ sessionStartTime: this.sessionStartTime });
+    document.getElementById('timer-text').textContent = '00:00';
+  }
+
+  showAddictionWarning() {
+    if (this.timerInterval) {
+      clearInterval(this.timerInterval);
+    }
+
+    this.showResult('Usage Reminder', `
+      <div class="warning-box">
+        <h4>Time Limit Reached!</h4>
+        <p>You've been browsing for ${this.settings.addictionTimer} minutes.</p>
+        <p>Consider taking a break for your well-being.</p>
+        <button onclick="window.redditAI.resetUsageTimer()" class="btn">Continue (+15 min)</button>
+      </div>
+    `);
+  }
+
+  showAntiAddiction() {
+    const elapsed = Math.floor((Date.now() - this.sessionStartTime) / 1000 / 60);
+
+    return {
+      sessionTime: `${elapsed} minutes`,
+      limit: `${this.settings.addictionTimer} minutes`,
+      remaining: Math.max(0, this.settings.addictionTimer - elapsed) + ' minutes',
+      tips: [
+        'Take regular breaks every 25 minutes',
+        'Stay hydrated',
+        'Practice the 20-20-20 rule for your eyes'
+      ]
+    };
   }
 
   dataExport() {
@@ -1117,10 +1231,9 @@ ${topComments.map(c => c.text).join('\n---\n')}
 
     return {
       formats: [
-        { name: 'JSON', icon: '📄', data: exportData },
-        { name: 'CSV', icon: '📊', data: 'CSV导出' },
-        { name: 'Markdown', icon: '📝', data: this.toMarkdown(exportData) },
-        { name: 'PDF', icon: '📑', data: 'PDF导出(开发中)' }
+        { name: 'JSON', icon: 'File', data: exportData },
+        { name: 'CSV', icon: 'Table', data: 'CSV export' },
+        { name: 'Markdown', icon: 'Doc', data: this.toMarkdown(exportData) }
       ],
       preview: JSON.stringify(exportData, null, 2).slice(0, 500) + '...'
     };
@@ -1130,29 +1243,51 @@ ${topComments.map(c => c.text).join('\n---\n')}
     return `# ${data.post.title}\n\n**Subreddit:** r/${data.post.subreddit}\n**Score:** ${data.post.score}\n\n## Content\n${data.post.content || 'No content'}\n\n## Top Comments\n${data.comments.slice(0, 5).map(c => `- [${c.score}] ${c.text}`).join('\n')}`;
   }
 
-  async summarizeDiscussion() {
-    const comments = this.pageData.comments.slice(0, 40).map(c => c.text).join('\n---\n');
+  // ============ SEMANTIC SEARCH ============
 
-    const prompt = `总结讨论要点：
+  async doSemanticSearch() {
+    const query = document.getElementById('semantic-query').value.trim();
+    if (!query) return;
 
-标题：${this.pageData.title}
-评论：${comments}
+    this.showLoading(true, 'Searching...');
 
-返回JSON格式：
+    try {
+      const comments = this.pageData.comments;
+
+      const prompt = `Find comments semantically related to this query: "${query}"
+
+Comments:
+${comments.map((c, i) => `[${i}] ${c.text.slice(0, 200)}`).join('\n')}
+
+Return JSON:
 {
-  "points": ["要点1", "要点2", "要点3"],
-  "consensus": "共识",
-  "disagreement": "分歧",
-  "unanswered": ["未解决的问题"],
-  "actionItems": ["可行的建议"]
+  "matches": [
+    {"index": 0, "relevance": 0-100, "reason": "why relevant"}
+  ],
+  "summary": "What users are saying about this topic"
 }`;
 
-    return await this.callOpenAI(prompt, true);
+      const result = await this.callOpenAI(prompt, true);
+
+      const resultsDiv = document.getElementById('search-results');
+      resultsDiv.innerHTML = result.matches?.map(m => `
+        <div class="search-result">
+          <div class="relevance">${m.relevance}% match</div>
+          <p>${comments[m.index]?.text.slice(0, 200) || 'Comment not found'}...</p>
+          <small>${m.reason}</small>
+        </div>
+      `).join('') || '<p>No matches found</p>';
+
+    } catch (error) {
+      document.getElementById('search-results').innerHTML = `<p class="placeholder-text">Search failed: ${error.message}</p>`;
+    } finally {
+      this.showLoading(false);
+    }
   }
 
   // ============ BOOKMARK FEATURES ============
 
-  async addBookmark() {
+  async addBookmark(category = 'all', tags = []) {
     const bookmark = {
       id: Date.now(),
       title: this.pageData.title,
@@ -1160,21 +1295,22 @@ ${topComments.map(c => c.text).join('\n---\n')}
       subreddit: this.pageData.subreddit,
       score: this.pageData.score,
       savedAt: new Date().toISOString(),
-      category: 'all'
+      category: category,
+      tags: tags
     };
 
-    // AI categorize
-    if (this.apiKey) {
+    // AI categorize if not provided
+    if (category === 'all' && this.apiKey) {
       try {
-        const prompt = `将此帖子分类到以下类别之一：tech(科技), news(新闻), fun(娱乐), learn(学习)
+        const prompt = `Categorize this post: tech, news, fun, or learn
 
-标题：${this.pageData.title}
-Subreddit：${this.pageData.subreddit}
+Title: ${this.pageData.title}
+Subreddit: r/${this.pageData.subreddit}
 
-只返回类别名称，如：tech`;
+Return only the category name.`;
 
-        const category = await this.callOpenAI(prompt);
-        bookmark.category = category.trim().toLowerCase();
+        const cat = await this.callOpenAI(prompt);
+        bookmark.category = cat.trim().toLowerCase();
       } catch (e) {
         bookmark.category = 'all';
       }
@@ -1183,20 +1319,20 @@ Subreddit：${this.pageData.subreddit}
     this.bookmarks.unshift(bookmark);
     await chrome.storage.local.set({ bookmarks: this.bookmarks });
     this.loadBookmarks();
-    alert('书签已保存！');
+    alert('Bookmark saved!');
   }
 
   loadBookmarks() {
     const list = document.getElementById('bookmark-list');
     if (this.bookmarks.length === 0) {
-      list.innerHTML = '<p class="empty-text">暂无书签</p>';
+      list.innerHTML = '<p class="empty-text">No bookmarks yet</p>';
       return;
     }
 
     list.innerHTML = this.bookmarks.map(b => `
       <div class="bookmark-item" data-id="${b.id}">
         <h4>${b.title.slice(0, 50)}${b.title.length > 50 ? '...' : ''}</h4>
-        <p>r/${b.subreddit} · ⬆️ ${b.score}</p>
+        <p>r/${b.subreddit} - Up ${b.score}</p>
       </div>
     `).join('');
   }
@@ -1212,28 +1348,108 @@ Subreddit：${this.pageData.subreddit}
 
     const list = document.getElementById('bookmark-list');
     if (filtered.length === 0) {
-      list.innerHTML = '<p class="empty-text">该分类暂无书签</p>';
+      list.innerHTML = '<p class="empty-text">No bookmarks in this category</p>';
       return;
     }
 
     list.innerHTML = filtered.map(b => `
       <div class="bookmark-item" data-id="${b.id}">
         <h4>${b.title.slice(0, 50)}${b.title.length > 50 ? '...' : ''}</h4>
-        <p>r/${b.subreddit} · ⬆️ ${b.score}</p>
+        <p>r/${b.subreddit} - Up ${b.score}</p>
       </div>
     `).join('');
+  }
+
+  // ============ CHAT FEATURES ============
+
+  async sendChatMessage() {
+    const input = document.getElementById('chat-input');
+    const question = input.value.trim();
+    if (!question) return;
+
+    this.addChatMessage(question, 'user');
+    input.value = '';
+
+    const context = `Post title: ${this.pageData.title}\nContent: ${this.pageData.content || 'None'}\nComment summary: ${this.pageData.comments.slice(0, 5).map(c => c.text).join('\n')}`;
+
+    const prompt = `Based on this Reddit post, answer the user's question:
+
+${context}
+
+User question: ${question}
+
+Respond concisely.`;
+
+    try {
+      const response = await this.callOpenAI(prompt);
+      this.addChatMessage(response, 'assistant');
+    } catch (error) {
+      this.addChatMessage('Sorry, error: ' + error.message, 'assistant');
+    }
+  }
+
+  addChatMessage(text, role) {
+    const container = document.getElementById('chat-messages');
+    const div = document.createElement('div');
+    div.className = `chat-message ${role}`;
+    div.innerHTML = `<p>${text}</p>`;
+    container.appendChild(div);
+    container.scrollTop = container.scrollHeight;
+  }
+
+  // ============ SHARE CARD ============
+
+  async prepareShareCard() {
+    const card = document.getElementById('share-card');
+    card.querySelector('.card-subreddit').textContent = `r/${this.pageData.subreddit}`;
+    card.querySelector('.card-score').textContent = `Up ${this.pageData.score}`;
+    card.querySelector('.card-title').textContent = this.pageData.title;
+    card.querySelector('.card-footer span:first-child').textContent = `${this.pageData.comments.length} comments`;
+
+    if (this.apiKey) {
+      try {
+        const prompt = `Summarize in one sentence: ${this.pageData.title}`;
+        const summary = await this.callOpenAI(prompt);
+        card.querySelector('.card-summary').textContent = summary;
+      } catch (e) {
+        card.querySelector('.card-summary').textContent = this.pageData.content?.slice(0, 100) || 'Click to view';
+      }
+    } else {
+      card.querySelector('.card-summary').textContent = this.pageData.content?.slice(0, 100) || 'Click to view';
+    }
+  }
+
+  async downloadShareCard() {
+    const card = document.getElementById('share-card');
+    const text = `[${this.pageData.subreddit}] ${this.pageData.title}\n\n${card.querySelector('.card-summary').textContent}\n\nUp ${this.pageData.score} | ${this.pageData.comments.length} comments\n\nvia Reddit AI`;
+
+    const blob = new Blob([text], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'reddit-share.txt';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async copyShareCard() {
+    const card = document.getElementById('share-card');
+    const text = `[r/${this.pageData.subreddit}] ${this.pageData.title}\n\n${card.querySelector('.card-summary').textContent}\n\nUp ${this.pageData.score} | ${this.pageData.comments.length} comments`;
+
+    await navigator.clipboard.writeText(text);
+    alert('Copied to clipboard!');
   }
 
   // ============ UTILITY METHODS ============
 
   getLanguageName() {
     const names = {
-      'zh-CN': '中文',
+      'zh-CN': 'Chinese',
       'en': 'English',
-      'ja': '日本語',
-      'ko': '한국어'
+      'ja': 'Japanese',
+      'ko': 'Korean'
     };
-    return names[this.settings.language] || '中文';
+    return names[this.settings.language] || 'English';
   }
 
   async callOpenAI(prompt, parseJson = false) {
@@ -1248,7 +1464,7 @@ Subreddit：${this.pageData.subreddit}
         messages: [
           {
             role: 'system',
-            content: `你是Reddit内容分析专家。用${this.getLanguageName()}回答。如需返回JSON，只返回纯JSON。`
+            content: `You are a Reddit content analysis expert. Respond in ${this.getLanguageName()}. If JSON is needed, return only pure JSON.`
           },
           { role: 'user', content: prompt }
         ],
@@ -1259,7 +1475,7 @@ Subreddit：${this.pageData.subreddit}
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.error?.message || 'API调用失败');
+      throw new Error(error.error?.message || 'API call failed');
     }
 
     const data = await response.json();
@@ -1272,7 +1488,7 @@ Subreddit：${this.pageData.subreddit}
         return JSON.parse(jsonStr);
       } catch (e) {
         console.error('JSON parse error:', e);
-        return { error: '解析失败', raw: content };
+        return { error: 'Parse failed', raw: content };
       }
     }
 
@@ -1281,46 +1497,56 @@ Subreddit：${this.pageData.subreddit}
 
   displayResult(feature, result) {
     const titles = {
-      // Content Analysis
-      smartTldr: '🎯 智能摘要',
-      factCheck: '🔍 事实核查',
-      trendPredict: '📈 趋势预测',
-      sarcasmDetect: '🎭 讽刺检测',
-      botDetect: '🤖 Bot检测',
-      argumentMap: '🗺️ 论点图谱',
-      sentiment: '😊 情感分析',
-      controversy: '⚡ 争议检测',
-      // User Assistance
-      postHelper: '📝 写作助手',
-      bestTime: '⏰ 最佳发帖时间',
-      karmaPredict: '🏆 Karma预测',
-      relatedPosts: '💡 相关推荐',
-      summarize: '📋 帖子总结',
-      // Data Enhancement
-      background: '📚 背景知识',
-      linkPreview: '🔗 链接预览',
-      newsVerify: '📰 新闻验证',
-      termExplain: '🧠 术语解释',
-      contextTrack: '📖 上下文追踪',
-      keywords: '🏷️ 关键词',
-      // Community Insights
-      userProfile: '👤 用户画像',
-      crossCompare: '🌐 跨社区对比',
-      moodTrack: '📊 情绪追踪',
-      hotRadar: '🔥 热点雷达',
-      kolIdentify: '🎪 意见领袖',
-      stats: '📈 评论统计',
-      // Personalization
-      customStyle: '🎨 风格摘要',
-      smartAlert: '🔔 智能提醒',
-      readHistory: '📋 历史分析',
-      contentFilter: '🚫 内容过滤',
-      hotOpinions: '💎 热门观点',
-      // Advanced Interaction
-      voiceRead: '🗣️ 语音播报',
-      multiLang: '🌍 多语翻译',
-      dataExport: '📤 数据导出',
-      discussion: '💭 讨论要点'
+      // Reading
+      smartReadMode: 'Smart Read Mode',
+      emotionHighlight: 'Emotion Highlighting',
+      readingProgress: 'Reading Progress',
+      tldrHover: 'TL;DR Hover Cards',
+      smartTldr: 'AI Summary',
+
+      // Visualization
+      sentimentTrend: 'Sentiment Trend',
+      discussionGraph: 'Discussion Graph',
+      wordCloud: 'Word Cloud',
+      activityHeatmap: 'Activity Heatmap',
+      viewpointPie: 'Viewpoint Distribution',
+      stats: 'Statistics',
+
+      // Automation
+      emailDigest: 'Email Digest',
+      autoBookmark: 'Auto Bookmark',
+      notionSync: 'Notion Sync',
+      crossPlatformSync: 'Cross-Platform Sync',
+
+      // Social
+      userTracker: 'User Tracker',
+      userCredibility: 'User Credibility',
+      mentionAlert: 'Mention Alerts',
+      similarUsers: 'Similar Users',
+      userProfile: 'User Profiles',
+
+      // Creation
+      memeGenerator: 'Meme Generator',
+      videoScript: 'Video Script',
+      podcastScript: 'Podcast Script',
+      newsArticle: 'News Article',
+      twitterThread: 'Twitter Thread',
+
+      // Analysis
+      topicDNA: 'Topic DNA',
+      sentimentWarning: 'Sentiment Warning',
+      contentRecommend: 'Content Recommendations',
+      competitorAnalysis: 'Competitor Analysis',
+      audiencePortrait: 'Audience Portrait',
+      factCheck: 'Fact Check',
+
+      // Security
+      privacyDetect: 'Privacy Detection',
+      phishingDetect: 'Phishing Detection',
+      anonymousMode: 'Anonymous Mode',
+      sensitiveWarning: 'Content Warning',
+      antiAddiction: 'Usage Timer',
+      dataExport: 'Data Export'
     };
 
     let html = this.renderResult(feature, result);
@@ -1332,188 +1558,44 @@ Subreddit：${this.pageData.subreddit}
       return `<div class="summary-item"><p>${result.raw || result.error}</p></div>`;
     }
 
-    switch (feature) {
-      case 'smartTldr':
-        return `
-          <div class="summary-item"><p>${result.tldr}</p></div>
-          <div class="stats-grid">
-            <div class="stat-item"><div class="stat-value">${result.readTime}</div><div class="stat-label">分钟阅读</div></div>
-            <div class="stat-item"><div class="stat-value">${result.difficulty}</div><div class="stat-label">难度</div></div>
-            <div class="stat-item"><div class="stat-value">${result.mood}</div><div class="stat-label">情绪</div></div>
-          </div>`;
-
-      case 'factCheck':
-        return `
-          <div class="summary-item"><h4>可信度: ${result.overallCredibility}%</h4></div>
-          ${result.claims?.map(c => `
-            <div class="fact-item ${c.verdict}">
-              <div class="fact-claim">${c.claim}</div>
-              <div class="fact-verdict ${c.verdict}">${c.verdict === 'verified' ? '✓ 已核实' : c.verdict === 'questionable' ? '⚠ 存疑' : '✗ 可能不实'} (${c.confidence}%)</div>
-              <p style="font-size:11px;color:rgba(255,255,255,0.6);margin-top:4px">${c.reason}</p>
-            </div>
-          `).join('') || ''}
-          <div class="summary-item"><h4>建议</h4><p>${result.suggestion}</p></div>`;
-
-      case 'trendPredict':
-        return `
-          <div class="trend-meter"><div class="trend-level" style="width:${result.currentHeat}%"></div></div>
-          <p style="text-align:center;margin-bottom:10px">当前热度: ${result.currentHeat}% → 预测峰值: ${result.predictedPeak}%</p>
-          <div class="stats-grid">
-            <div class="stat-item"><div class="stat-value">${result.viralPotential}</div><div class="stat-label">病毒潜力</div></div>
-            <div class="stat-item"><div class="stat-value">${result.timeToTopeak}</div><div class="stat-label">达到峰值</div></div>
-          </div>
-          <div class="trend-factors">
-            ${result.factors?.map(f => `<span class="trend-factor ${f.impact}">${f.factor}: ${f.weight}%</span>`).join('') || ''}
-          </div>`;
-
-      case 'sarcasmDetect':
-        return `
-          <div class="summary-item"><h4>讽刺程度: ${result.sarcasmLevel}%</h4><p>整体语气: ${result.dominantTone}</p></div>
-          ${result.examples?.map(e => `
-            <div class="opinion-item">
-              <div class="votes">${e.type === 'sarcasm' ? '🎭' : e.type === 'irony' ? '🔄' : e.type === 'joke' ? '😄' : '💬'} ${e.type}</div>
-              <div class="text">"${e.text}"</div>
-              <p style="font-size:11px;color:rgba(255,255,255,0.5);margin-top:4px">${e.explanation}</p>
-            </div>
-          `).join('') || ''}
-          <div class="summary-item"><h4>阅读提示</h4><p>${result.readingTip}</p></div>`;
-
-      case 'botDetect':
-        return `
-          <div class="summary-item"><h4>Bot活动指数: ${result.overallBotActivity}%</h4></div>
-          ${result.suspiciousAccounts?.map(a => `
-            <div class="bot-item">
-              <span class="bot-name">u/${a.username}</span>
-              <span class="bot-score ${a.botProbability}">${a.botProbability === 'high' ? '⚠️ 高' : a.botProbability === 'medium' ? '⚡ 中' : '✓ 低'}</span>
-            </div>
-          `).join('') || '<p>未发现可疑账户</p>'}
-          <div class="summary-item"><p>${result.summary}</p></div>`;
-
-      case 'argumentMap':
-        return `
-          <div class="argument-node main"><div class="argument-type">主要论点</div><p>${result.mainArgument}</p></div>
-          ${result.supportingPoints?.map(p => `<div class="argument-node support"><div class="argument-type">✓ 支持 (${p.strength}%)</div><p>${p.point}</p></div>`).join('') || ''}
-          ${result.opposingPoints?.map(p => `<div class="argument-node oppose"><div class="argument-type">✗ 反对 (${p.strength}%)</div><p>${p.point}</p></div>`).join('') || ''}
-          <div class="summary-item"><h4>共识程度: ${result.consensus}</h4><p>核心争议: ${result.keyDebate}</p></div>`;
-
-      case 'sentiment':
-        return `
-          <div class="sentiment-bar">
-            <div class="sentiment-positive" style="width:${result.positive}%"></div>
-            <div class="sentiment-neutral" style="width:${result.neutral}%"></div>
-            <div class="sentiment-negative" style="width:${result.negative}%"></div>
-          </div>
-          <div class="sentiment-legend">
-            <span><span class="dot" style="background:#10b981"></span> ${result.positive}%</span>
-            <span><span class="dot" style="background:#f59e0b"></span> ${result.neutral}%</span>
-            <span><span class="dot" style="background:#ef4444"></span> ${result.negative}%</span>
-          </div>
-          <div class="summary-item"><h4>主要情绪: ${result.dominantEmotion}</h4><p>${result.summary}</p></div>`;
-
-      case 'controversy':
-        return `
-          <div class="controversy-meter"><div class="controversy-level" style="width:${result.controversyLevel}%"></div></div>
-          <p style="text-align:center">争议程度: ${result.controversyLevel}% | 极化: ${result.polarization}</p>
-          <div class="keywords-container" style="margin:10px 0">
-            ${result.topics?.map(t => `<span class="keyword-tag">${t}</span>`).join('') || ''}
-          </div>
-          <div class="summary-item"><p>${result.summary}</p></div>`;
-
-      case 'stats':
-        return `
-          <div class="stats-grid">
-            <div class="stat-item"><div class="stat-value">${result.totalComments}</div><div class="stat-label">评论数</div></div>
-            <div class="stat-item"><div class="stat-value">${result.avgScore}</div><div class="stat-label">平均分</div></div>
-            <div class="stat-item"><div class="stat-value">${result.maxScore}</div><div class="stat-label">最高分</div></div>
-            <div class="stat-item"><div class="stat-value">${result.uniqueAuthors}</div><div class="stat-label">参与者</div></div>
-            <div class="stat-item"><div class="stat-value">${result.avgLength}</div><div class="stat-label">平均字数</div></div>
-            <div class="stat-item"><div class="stat-value">${result.engagementRate}%</div><div class="stat-label">互动率</div></div>
-          </div>`;
-
-      case 'keywords':
-        return `
-          <div class="keywords-container">${result.keywords?.map(k => `<span class="keyword-tag">${k}</span>`).join('') || ''}</div>
-          <div class="summary-item" style="margin-top:10px"><h4>主题</h4><p>${result.topics?.join(', ') || ''}</p></div>`;
-
-      case 'hotOpinions':
-        return result.opinions?.map(o => `
-          <div class="opinion-item">
-            <div class="votes">👍 ${o.votes}</div>
-            <div class="text">${o.text}</div>
-          </div>
-        `).join('') || '';
-
-      case 'userProfile':
-        return result.profiles?.map(p => `
-          <div class="profile-card">
-            <div class="profile-header">
-              <div class="profile-avatar">👤</div>
-              <div class="profile-name">u/${p.username}</div>
-            </div>
-            <p style="font-size:12px;margin-bottom:8px">${p.style}</p>
-            <div class="profile-tags">
-              ${p.expertise?.map(e => `<span class="profile-tag">${e}</span>`).join('') || ''}
-              <span class="profile-tag">${p.sentiment}</span>
-              <span class="profile-tag">影响力: ${p.influence}</span>
-            </div>
-          </div>
-        `).join('') || '';
-
-      case 'kolIdentify':
-        return `
-          ${result.kols?.map((k, i) => `
-            <div class="kol-item">
-              <div class="kol-rank">${i + 1}</div>
-              <div class="kol-info">
-                <div class="kol-name">u/${k.username}</div>
-                <div class="kol-influence">${k.role} · 影响力 ${k.influenceScore}%</div>
-              </div>
-            </div>
-          `).join('') || ''}
-          <div class="summary-item"><p>${result.communityDynamics}</p></div>`;
-
-      case 'multiLang':
-        return `
-          <div class="summary-item"><h4>标题</h4><p>${result.title}</p></div>
-          <div class="summary-item"><h4>内容</h4><p>${result.content || '无正文'}</p></div>
-          <div class="summary-item"><h4>热门评论</h4>
-            ${result.comments?.map(c => `<div class="translation-item"><div class="translated">${c}</div></div>`).join('') || ''}
-          </div>`;
-
-      case 'dataExport':
-        return `
-          <div class="export-options">
-            ${result.formats?.map(f => `
-              <button class="export-btn" onclick="window.redditAI.doExport('${f.name}')">
-                <span class="icon">${f.icon}</span>
-                <span class="label">${f.name}</span>
-              </button>
-            `).join('') || ''}
-          </div>
-          <div class="summary-item" style="margin-top:10px"><h4>预览</h4><pre style="font-size:10px;overflow:auto;max-height:100px">${result.preview}</pre></div>`;
-
-      case 'voiceRead':
-        return `
-          <div class="summary-item">
-            <h4>状态: ${result.status === 'playing' ? '🔊 正在播放' : '❌ 不支持'}</h4>
-            <p>${result.message || result.text || ''}</p>
-            ${result.tip ? `<p style="font-size:11px;color:rgba(255,255,255,0.5);margin-top:8px">${result.tip}</p>` : ''}
-          </div>`;
-
-      case 'discussion':
-        return `
-          <div class="summary-item"><h4>主要讨论点</h4><ul>${result.points?.map(p => `<li>${p}</li>`).join('') || ''}</ul></div>
-          <div class="summary-item"><h4>共识</h4><p>${result.consensus}</p></div>
-          <div class="summary-item"><h4>分歧</h4><p>${result.disagreement}</p></div>
-          ${result.actionItems?.length ? `<div class="summary-item"><h4>建议</h4><ul>${result.actionItems.map(a => `<li>${a}</li>`).join('')}</ul></div>` : ''}`;
-
-      default:
-        // Generic JSON display
-        if (typeof result === 'object') {
-          return `<div class="summary-item"><pre style="font-size:11px;white-space:pre-wrap">${JSON.stringify(result, null, 2)}</pre></div>`;
-        }
-        return `<div class="summary-item"><p>${result}</p></div>`;
+    // Generic rendering for JSON results
+    if (typeof result === 'object') {
+      return this.renderJsonResult(result);
     }
+
+    return `<div class="summary-item"><p>${result}</p></div>`;
+  }
+
+  renderJsonResult(result) {
+    let html = '';
+
+    for (const [key, value] of Object.entries(result)) {
+      if (Array.isArray(value)) {
+        html += `<div class="summary-item"><h4>${this.formatKey(key)}</h4>`;
+        if (value.length > 0 && typeof value[0] === 'object') {
+          html += value.map(item => `
+            <div class="result-card">
+              ${Object.entries(item).map(([k, v]) => `<p><strong>${this.formatKey(k)}:</strong> ${v}</p>`).join('')}
+            </div>
+          `).join('');
+        } else {
+          html += `<ul>${value.map(v => `<li>${v}</li>`).join('')}</ul>`;
+        }
+        html += '</div>';
+      } else if (typeof value === 'object' && value !== null) {
+        html += `<div class="summary-item"><h4>${this.formatKey(key)}</h4>`;
+        html += Object.entries(value).map(([k, v]) => `<p><strong>${this.formatKey(k)}:</strong> ${v}</p>`).join('');
+        html += '</div>';
+      } else {
+        html += `<div class="summary-item"><p><strong>${this.formatKey(key)}:</strong> ${value}</p></div>`;
+      }
+    }
+
+    return html;
+  }
+
+  formatKey(key) {
+    return key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase());
   }
 
   showResult(title, html) {
@@ -1525,8 +1607,8 @@ Subreddit：${this.pageData.subreddit}
     const content = document.getElementById('result-content').innerText;
     await navigator.clipboard.writeText(content);
     const btn = document.getElementById('copy-result');
-    btn.textContent = '✓';
-    setTimeout(() => btn.textContent = '📋', 1500);
+    btn.textContent = 'Done';
+    setTimeout(() => btn.innerHTML = '&#128203;', 1500);
   }
 
   speakResult() {
