@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Reddit AI Assistant Pro</title>
+  <title>Reddit AI Assistant Ultimate</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <div class="container">
     <header>
-      <h1>Reddit AI Pro</h1>
+      <h1>Reddit AI Ultimate</h1>
       <div class="header-actions">
         <button id="settings-btn" class="icon-btn" title="Settings">&#9881;</button>
         <button id="history-btn" class="icon-btn" title="History">&#128220;</button>
@@ -53,7 +53,7 @@
       <div id="key-status" class="status-text"></div>
     </div>
 
-    <!-- Category Tabs -->
+    <!-- Category Tabs - Extended with new categories -->
     <div class="category-tabs">
       <button class="tab-btn active" data-category="reading">&#128214; Reading</button>
       <button class="tab-btn" data-category="visual">&#128202; Visual</button>
@@ -62,6 +62,12 @@
       <button class="tab-btn" data-category="create">&#9997; Create</button>
       <button class="tab-btn" data-category="analysis">&#128269; Analysis</button>
       <button class="tab-btn" data-category="security">&#128274; Security</button>
+      <button class="tab-btn" data-category="ai-deep">&#129504; AI Deep</button>
+      <button class="tab-btn" data-category="graph">&#128279; Graph</button>
+      <button class="tab-btn" data-category="time">&#9203; Time</button>
+      <button class="tab-btn" data-category="game">&#127918; Game</button>
+      <button class="tab-btn" data-category="mining">&#9935; Mining</button>
+      <button class="tab-btn" data-category="tools">&#128295; Tools</button>
     </div>
 
     <!-- Feature Panels -->
@@ -275,6 +281,194 @@
           </button>
         </div>
       </div>
+
+      <!-- 8. AI Deep Intelligence (NEW) -->
+      <div class="feature-panel" data-category="ai-deep">
+        <div class="features-grid">
+          <button class="feature-btn" data-feature="opinionEvolution">
+            <span class="icon">&#128200;</span>
+            <span class="label">Opinion Evolution</span>
+          </button>
+          <button class="feature-btn" data-feature="argumentFlaws">
+            <span class="icon">&#128270;</span>
+            <span class="label">Argument Flaws</span>
+          </button>
+          <button class="feature-btn" data-feature="sarcasmDetect">
+            <span class="icon">&#128580;</span>
+            <span class="label">Sarcasm Detect</span>
+          </button>
+          <button class="feature-btn" data-feature="originalityScore">
+            <span class="icon">&#127775;</span>
+            <span class="label">Originality</span>
+          </button>
+          <button class="feature-btn" data-feature="hotPostPredict">
+            <span class="icon">&#128293;</span>
+            <span class="label">Hot Predict</span>
+          </button>
+          <button class="feature-btn" data-feature="cognitiveAnalysis">
+            <span class="icon">&#129504;</span>
+            <span class="label">Cognitive</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 9. Social Graph Analysis (NEW) -->
+      <div class="feature-panel" data-category="graph">
+        <div class="features-grid">
+          <button class="feature-btn" data-feature="hiddenNetwork">
+            <span class="icon">&#128279;</span>
+            <span class="label">Hidden Network</span>
+          </button>
+          <button class="feature-btn" data-feature="opinionLeaders">
+            <span class="icon">&#128081;</span>
+            <span class="label">Opinion Leaders</span>
+          </button>
+          <button class="feature-btn" data-feature="botFarmDetect">
+            <span class="icon">&#129302;</span>
+            <span class="label">Bot Farm</span>
+          </button>
+          <button class="feature-btn" data-feature="communityDNA">
+            <span class="icon">&#129516;</span>
+            <span class="label">Community DNA</span>
+          </button>
+          <button class="feature-btn" data-feature="controversyPath">
+            <span class="icon">&#128165;</span>
+            <span class="label">Controversy Path</span>
+          </button>
+          <button class="feature-btn" data-feature="influenceMap">
+            <span class="icon">&#127760;</span>
+            <span class="label">Influence Map</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 10. Time Dimension (NEW) -->
+      <div class="feature-panel" data-category="time">
+        <div class="features-grid">
+          <button class="feature-btn" data-feature="timeMachine">
+            <span class="icon">&#9203;</span>
+            <span class="label">Time Machine</span>
+          </button>
+          <button class="feature-btn" data-feature="opinionTurning">
+            <span class="icon">&#128260;</span>
+            <span class="label">Opinion Shifts</span>
+          </button>
+          <button class="feature-btn" data-feature="prophecyValidator">
+            <span class="icon">&#128302;</span>
+            <span class="label">Prophecy Check</span>
+          </button>
+          <button class="feature-btn" data-feature="periodicTopics">
+            <span class="icon">&#128197;</span>
+            <span class="label">Periodic Topics</span>
+          </button>
+          <button class="feature-btn" data-feature="trendForecast">
+            <span class="icon">&#128200;</span>
+            <span class="label">Trend Forecast</span>
+          </button>
+          <button class="feature-btn" data-feature="historicalContext">
+            <span class="icon">&#128218;</span>
+            <span class="label">History Context</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 11. Gamification (NEW) -->
+      <div class="feature-panel" data-category="game">
+        <div class="features-grid">
+          <button class="feature-btn" data-feature="debateSimulator">
+            <span class="icon">&#9876;</span>
+            <span class="label">Debate Sim</span>
+          </button>
+          <button class="feature-btn" data-feature="redditBingo">
+            <span class="icon">&#127922;</span>
+            <span class="label">Reddit Bingo</span>
+          </button>
+          <button class="feature-btn" data-feature="achievements">
+            <span class="icon">&#127942;</span>
+            <span class="label">Achievements</span>
+          </button>
+          <button class="feature-btn" data-feature="contributionScore">
+            <span class="icon">&#11088;</span>
+            <span class="label">Contribution</span>
+          </button>
+          <button class="feature-btn" data-feature="karmaPredict">
+            <span class="icon">&#128176;</span>
+            <span class="label">Karma Predict</span>
+          </button>
+          <button class="feature-btn" data-feature="redditQuiz">
+            <span class="icon">&#10067;</span>
+            <span class="label">Reddit Quiz</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 12. Advanced Data Mining (NEW) -->
+      <div class="feature-panel" data-category="mining">
+        <div class="features-grid">
+          <button class="feature-btn" data-feature="emotionContagion">
+            <span class="icon">&#127754;</span>
+            <span class="label">Emotion Spread</span>
+          </button>
+          <button class="feature-btn" data-feature="expertCredibility">
+            <span class="icon">&#128218;</span>
+            <span class="label">Expert Score</span>
+          </button>
+          <button class="feature-btn" data-feature="amaHighlights">
+            <span class="icon">&#11088;</span>
+            <span class="label">AMA Highlights</span>
+          </button>
+          <button class="feature-btn" data-feature="crossLanguage">
+            <span class="icon">&#127760;</span>
+            <span class="label">Cross Language</span>
+          </button>
+          <button class="feature-btn" data-feature="narrativeAnalysis">
+            <span class="icon">&#128214;</span>
+            <span class="label">Narrative</span>
+          </button>
+          <button class="feature-btn" data-feature="consensusTracker">
+            <span class="icon">&#129309;</span>
+            <span class="label">Consensus</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 13. Practical Tools (NEW) -->
+      <div class="feature-panel" data-category="tools">
+        <div class="features-grid">
+          <button class="feature-btn" data-feature="bestPostTime">
+            <span class="icon">&#128337;</span>
+            <span class="label">Best Time</span>
+          </button>
+          <button class="feature-btn" data-feature="titleABTest">
+            <span class="icon">&#127381;</span>
+            <span class="label">Title A/B</span>
+          </button>
+          <button class="feature-btn" data-feature="academicCitation">
+            <span class="icon">&#128218;</span>
+            <span class="label">Citation</span>
+          </button>
+          <button class="feature-btn" data-feature="fullBackup">
+            <span class="icon">&#128190;</span>
+            <span class="label">Full Backup</span>
+          </button>
+          <button class="feature-btn" data-feature="deepfakeDetect">
+            <span class="icon">&#128247;</span>
+            <span class="label">Deepfake</span>
+          </button>
+          <button class="feature-btn" data-feature="sourceTrace">
+            <span class="icon">&#128269;</span>
+            <span class="label">Source Trace</span>
+          </button>
+          <button class="feature-btn" data-feature="accountAuth">
+            <span class="icon">&#128100;</span>
+            <span class="label">Account Auth</span>
+          </button>
+          <button class="feature-btn" data-feature="manipulationDetect">
+            <span class="icon">&#128683;</span>
+            <span class="label">Manipulation</span>
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- AI Chat Panel -->
@@ -424,6 +618,47 @@
       </div>
     </div>
 
+    <!-- Debate Simulator Panel -->
+    <div class="debate-panel" id="debate-panel">
+      <div class="debate-header">
+        <span>&#9876; Debate Simulator</span>
+        <button class="close-btn" id="close-debate">X</button>
+      </div>
+      <div class="debate-setup">
+        <label>Your Position:</label>
+        <select id="debate-position">
+          <option value="for">For the Topic</option>
+          <option value="against">Against the Topic</option>
+        </select>
+        <label>Difficulty:</label>
+        <select id="debate-difficulty">
+          <option value="easy">Easy</option>
+          <option value="medium">Medium</option>
+          <option value="hard">Hard</option>
+        </select>
+        <button id="start-debate" class="btn btn-primary">Start Debate</button>
+      </div>
+      <div class="debate-arena" id="debate-arena">
+        <p class="empty-text">Start a debate to practice your arguments!</p>
+      </div>
+      <div class="debate-input-area" style="display:none;">
+        <input type="text" id="debate-input" placeholder="Your argument...">
+        <button id="debate-respond" class="btn">Respond</button>
+      </div>
+    </div>
+
+    <!-- Reddit Bingo Panel -->
+    <div class="bingo-panel" id="bingo-panel">
+      <div class="bingo-header">
+        <span>&#127922; Reddit Bingo</span>
+        <button class="close-btn" id="close-bingo">X</button>
+      </div>
+      <div class="bingo-card" id="bingo-card">
+        <p class="empty-text">Generate a bingo card based on this discussion!</p>
+      </div>
+      <button id="generate-bingo" class="btn btn-primary">Generate Bingo Card</button>
+    </div>
+
     <!-- Result Section -->
     <div class="result-section" id="result-section">
       <div class="result-header">
@@ -451,7 +686,7 @@
     </div>
 
     <footer>
-      <p>Reddit AI Pro v3.0 - 32 Features</p>
+      <p>Reddit AI Ultimate v4.0 - 62 Features</p>
     </footer>
   </div>
 
